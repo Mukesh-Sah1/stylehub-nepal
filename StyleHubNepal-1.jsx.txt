@@ -1,0 +1,2245 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+const fmt = n => `रू ${Number(n).toLocaleString()}`;
+const uid = () => Date.now() + Math.random().toString(36).slice(2);
+const toBase64 = file => new Promise(res => {
+  const r = new FileReader();
+  r.onload = e => res(e.target.result);
+  r.readAsDataURL(file);
+});
+
+function useLocalStorage(key, init) {
+  const [val, setVal] = useState(() => {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : init; }
+    catch { return init; }
+  });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} }, [key, val]);
+  return [val, setVal];
+}
+
+// ─── SEED DATA ────────────────────────────────────────────────────────────────
+const SEED_PRODUCTS = [
+  { id:"p1",  name:"Oxford Classic Shirt",   price:1899, mrp:2499,  cat:"men",   sub:"Shirts",  img:"https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=600&q=80",  colors:["#FFFFFF","#87CEEB","#696969"], sizes:["S","M","L","XL"],        stock:20, rating:4.5, rCount:34, featured:true,  trending:false, disc:24, desc:"Timeless Oxford-weave shirt in 100% premium cotton. Perfect for formal meetings or smart-casual outings." },
+  { id:"p2",  name:"Slim Fit Chinos",        price:2299, mrp:2999,  cat:"men",   sub:"Pants",   img:"https://images.unsplash.com/photo-1560343090-f0409e92791a?w=600&q=80",  colors:["#8B7355","#2F4F4F","#000000"], sizes:["S","M","L","XL"],        stock:15, rating:4.2, rCount:21, featured:false, trending:true,  disc:23, desc:"Modern slim-fit chinos with stretch blend. Versatile for office or weekend." },
+  { id:"p3",  name:"Leather Bomber Jacket",  price:5499, mrp:7999,  cat:"men",   sub:"Jackets", img:"https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=600&q=80",  colors:["#000000","#8B4513","#2F4F4F"], sizes:["S","M","L","XL"],        stock:8,  rating:4.8, rCount:56, featured:true,  trending:true,  disc:31, desc:"Premium genuine leather bomber with ribbed cuffs. A wardrobe staple." },
+  { id:"p4",  name:"Casual Sneakers",        price:3299, mrp:4499,  cat:"men",   sub:"Shoes",   img:"https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&q=80",  colors:["#FFFFFF","#000000","#FF6B35"], sizes:["40","41","42","43","44"], stock:12, rating:4.6, rCount:89, featured:true,  trending:false, disc:27, desc:"Lightweight breathable sneakers with memory foam insole." },
+  { id:"p5",  name:"Mandarin Collar Shirt",  price:1599, mrp:1999,  cat:"men",   sub:"Shirts",  img:"https://images.unsplash.com/photo-1607345366928-199ea26cfe3e?w=600&q=80",  colors:["#1C3A5F","#8B0000","#000000"], sizes:["S","M","L","XL"],        stock:18, rating:4.3, rCount:17, featured:false, trending:true,  disc:20, desc:"Elegant Mandarin collar shirt in fine linen blend." },
+  { id:"p6",  name:"Cargo Trousers",         price:1999, mrp:2799,  cat:"men",   sub:"Pants",   img:"https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=600&q=80",  colors:["#556B2F","#8B7355","#000000"], sizes:["S","M","L","XL"],        stock:22, rating:4.1, rCount:28, featured:false, trending:false, disc:29, desc:"Functional multi-pocket cargo trousers in durable ripstop fabric." },
+  { id:"p7",  name:"Puffer Winter Jacket",   price:4999, mrp:6999,  cat:"men",   sub:"Jackets", img:"https://images.unsplash.com/photo-1548126032-079a0fb0099d?w=600&q=80",  colors:["#000000","#003153","#8B0000"], sizes:["S","M","L","XL"],        stock:6,  rating:4.7, rCount:43, featured:false, trending:true,  disc:29, desc:"Ultra-warm puffer jacket with premium down fill." },
+  { id:"p8",  name:"Derby Leather Shoes",    price:4299, mrp:5999,  cat:"men",   sub:"Shoes",   img:"https://images.unsplash.com/photo-1449505278894-297fdb3edbc1?w=600&q=80",  colors:["#4A3728","#000000"],           sizes:["40","41","42","43","44"], stock:9,  rating:4.4, rCount:31, featured:false, trending:false, disc:28, desc:"Handcrafted full-grain leather derby shoes." },
+  { id:"p9",  name:"Floral Wrap Dress",      price:2299, mrp:2999,  cat:"women", sub:"Dresses", img:"https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=600&q=80",  colors:["#FF69B4","#9B59B6","#2ECC71"], sizes:["XS","S","M","L"],         stock:14, rating:4.7, rCount:62, featured:true,  trending:true,  disc:23, desc:"Feminine floral wrap dress in lightweight chiffon." },
+  { id:"p10", name:"Silk Blouse Top",        price:1799, mrp:2499,  cat:"women", sub:"Tops",    img:"https://images.unsplash.com/photo-1578587018452-892bacefd3f2?w=600&q=80",  colors:["#FFFDD0","#FFB6C1","#E6E6FA"], sizes:["XS","S","M","L","XL"],   stock:20, rating:4.5, rCount:38, featured:true,  trending:false, disc:28, desc:"Luxurious pure silk blouse with pearl buttons." },
+  { id:"p11", name:"Banarasi Silk Saree",    price:8999, mrp:12999, cat:"women", sub:"Sarees",  img:"https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=600&q=80",  colors:["#FF0000","#FFD700","#800080"], sizes:["Free Size"],              stock:5,  rating:4.9, rCount:87, featured:true,  trending:true,  disc:31, desc:"Authentic Banarasi silk saree with intricate zari work." },
+  { id:"p12", name:"Structured Tote Bag",    price:2999, mrp:3999,  cat:"women", sub:"Bags",    img:"https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&q=80",  colors:["#000000","#A0522D","#708090"], sizes:["Free Size"],              stock:11, rating:4.6, rCount:44, featured:false, trending:true,  disc:25, desc:"Spacious structured tote in vegan leather with gold hardware." },
+  { id:"p13", name:"Block Heel Sandals",     price:2499, mrp:3499,  cat:"women", sub:"Shoes",   img:"https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=600&q=80",  colors:["#F5CBA7","#000000","#C0C0C0"], sizes:["36","37","38","39","40"], stock:16, rating:4.4, rCount:29, featured:false, trending:false, disc:29, desc:"Comfortable block heel sandals with ankle strap." },
+  { id:"p14", name:"Chiffon Maxi Dress",     price:2799, mrp:3799,  cat:"women", sub:"Dresses", img:"https://images.unsplash.com/photo-1496747611176-843222e1e57c?w=600&q=80",  colors:["#87CEEB","#E6E6FA","#FFF0F5"], sizes:["XS","S","M","L"],         stock:13, rating:4.6, rCount:51, featured:false, trending:true,  disc:26, desc:"Flowing chiffon maxi dress with romantic silhouette." },
+  { id:"p15", name:"Embroidered Kurta",      price:1599, mrp:2199,  cat:"women", sub:"Tops",    img:"https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=600&q=80",  colors:["#FF8C00","#4169E1","#228B22"], sizes:["XS","S","M","L","XL"],   stock:25, rating:4.3, rCount:33, featured:false, trending:false, disc:27, desc:"Hand-embroidered cotton kurta with traditional Nepali motifs." },
+  { id:"p16", name:"Cotton Saree",           price:3499, mrp:4999,  cat:"women", sub:"Sarees",  img:"https://images.unsplash.com/photo-1617627143750-d86bc21e42bb?w=600&q=80",  colors:["#DC143C","#00CED1","#9370DB"], sizes:["Free Size"],              stock:8,  rating:4.5, rCount:41, featured:true,  trending:false, disc:30, desc:"Handloom pure cotton saree with contrasting border." },
+  { id:"p17", name:"Denim Jacket",           price:3799, mrp:4999,  cat:"men",   sub:"Jackets", img:"https://images.unsplash.com/photo-1523205771623-e0faa4d2813d?w=600&q=80",  colors:["#4682B4","#000080","#708090"], sizes:["S","M","L","XL"],        stock:14, rating:4.4, rCount:38, featured:false, trending:true,  disc:24, desc:"Classic washed denim jacket with relaxed fit." },
+  { id:"p18", name:"Crossbody Mini Bag",     price:1899, mrp:2599,  cat:"women", sub:"Bags",    img:"https://images.unsplash.com/photo-1591561954555-607968c989ab?w=600&q=80",  colors:["#FF6B6B","#FFFFFF","#000000"], sizes:["Free Size"],              stock:19, rating:4.3, rCount:22, featured:false, trending:true,  disc:27, desc:"Compact crossbody bag with adjustable chain strap." },
+  { id:"p19", name:"Running Sneakers",       price:3999, mrp:5499,  cat:"men",   sub:"Shoes",   img:"https://images.unsplash.com/photo-1460353581641-37baddab0fa2?w=600&q=80",  colors:["#FF4500","#000000","#FFFFFF"], sizes:["40","41","42","43","44"], stock:10, rating:4.7, rCount:64, featured:true,  trending:true,  disc:27, desc:"High-performance running sneakers with responsive cushioning." },
+  { id:"p20", name:"Palazzo Pants",          price:1699, mrp:2299,  cat:"women", sub:"Tops",    img:"https://images.unsplash.com/photo-1594938298603-c8148c4b5696?w=600&q=80",  colors:["#F5F5DC","#D2B48C","#708090"], sizes:["XS","S","M","L","XL"],   stock:17, rating:4.2, rCount:19, featured:false, trending:false, disc:26, desc:"Relaxed linen palazzo pants. Breathable and stylish." },
+];
+
+const BANNERS = [
+  { id:1, title:"New Season Arrivals",    sub:"Discover the latest fashion trends for 2025",  cta:"Shop Now",     bg:"linear-gradient(135deg,#1a0a2e,#0f3460)", accent:"#e94560" },
+  { id:2, title:"Women's Collection",    sub:"Elegant styles for every Nepali occasion",       cta:"Shop Women",   bg:"linear-gradient(135deg,#2d1b69,#11998e)", accent:"#f8d210" },
+  { id:3, title:"Men's Fashion Week",    sub:"Premium quality at unbeatable prices",           cta:"Shop Men",     bg:"linear-gradient(135deg,#0f2027,#2c5364)",  accent:"#00d2d3" },
+  { id:4, title:"Up to 50% OFF 🔥",      sub:"Limited time deals — grab them fast!",          cta:"Grab Deals",   bg:"linear-gradient(135deg,#7f0000,#1a0000)",  accent:"#FFD700" },
+];
+
+const COUPONS = { STYLE20:20, NEPAL10:10, NEWUSER15:15, SALE30:30, FIRST50:50 };
+
+const MONTHLY = [42,58,75,91,68,110,95,130,88,145,178,210].map((v,i)=>({
+  m:["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][i], v:v*1000
+}));
+
+// ─── ICONS ────────────────────────────────────────────────────────────────────
+const IC = ({ n, s=20, c="currentColor" }) => {
+  const p = { width:s, height:s, viewBox:"0 0 24 24", fill:"none", stroke:c, strokeWidth:"2" };
+  const map = {
+    menu:     <svg {...p}><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>,
+    x:        <svg {...p}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
+    search:   <svg {...p}><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>,
+    cart:     <svg {...p}><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>,
+    heart:    <svg {...p}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>,
+    heartF:   <svg {...p} fill={c}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>,
+    user:     <svg {...p}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>,
+    bell:     <svg {...p}><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>,
+    star:     <svg {...p} fill={c} strokeWidth="1"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>,
+    starE:    <svg {...p} strokeWidth="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>,
+    trash:    <svg {...p}><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>,
+    edit:     <svg {...p}><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
+    plus:     <svg {...p}><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+    minus:    <svg {...p}><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+    sun:      <svg {...p}><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>,
+    moon:     <svg {...p}><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>,
+    chL:      <svg {...p}><polyline points="15 18 9 12 15 6"/></svg>,
+    chR:      <svg {...p}><polyline points="9 18 15 12 9 6"/></svg>,
+    chD:      <svg {...p}><polyline points="6 9 12 15 18 9"/></svg>,
+    filter:   <svg {...p}><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>,
+    grid:     <svg {...p}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>,
+    list:     <svg {...p}><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>,
+    check:    <svg {...p} strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>,
+    pkg:      <svg {...p}><line x1="16.5" y1="9.4" x2="7.5" y2="4.21"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>,
+    users:    <svg {...p}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
+    trend:    <svg {...p}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>,
+    dollar:   <svg {...p}><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>,
+    logout:   <svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
+    shield:   <svg {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>,
+    truck:    <svg {...p}><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>,
+    repeat:   <svg {...p}><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>,
+    send:     <svg {...p}><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>,
+    mail:     <svg {...p}><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>,
+    pct:      <svg {...p}><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>,
+    award:    <svg {...p}><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>,
+    bar:      <svg {...p}><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>,
+    zap:      <svg {...p}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>,
+    map:      <svg {...p}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>,
+    phone:    <svg {...p}><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.42 2 2 0 0 1 3.6 1.25h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.35a16 16 0 0 0 6 6l.92-.92a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 21.73 16z"/></svg>,
+    upload:   <svg {...p}><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>,
+    image:    <svg {...p}><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>,
+    chat:     <svg {...p}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>,
+    home:     <svg {...p}><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
+    settings: <svg {...p}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>,
+    ig:       <svg {...p}><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>,
+    fb:       <svg {...p}><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>,
+    tw:       <svg {...p}><path d="M23 3a10.9 10.9 0 0 1-3.14 1.53 4.48 4.48 0 0 0-7.86 3v1A10.66 10.66 0 0 1 3 4s-4 9 5 13a11.64 11.64 0 0 1-7 2c9 5 20 0 20-11.5a4.5 4.5 0 0 0-.08-.83A7.72 7.72 0 0 0 23 3z"/></svg>,
+    eye:      <svg {...p}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>,
+    eyeOff:   <svg {...p}><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>,
+    tag:      <svg {...p}><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>,
+    copy:     <svg {...p}><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
+  };
+  return map[n] || null;
+};
+
+// ─── STARS ────────────────────────────────────────────────────────────────────
+function Stars({ rating, sz=13, showNum, count }) {
+  return (
+    <span style={{ display:"flex", alignItems:"center", gap:2 }}>
+      {[1,2,3,4,5].map(i => (
+        <IC key={i} n={i<=Math.round(rating)?"star":"starE"} s={sz} c={i<=Math.round(rating)?"#F59E0B":"#6B7280"} />
+      ))}
+      {showNum && <span style={{ fontSize:11, color:"#9CA3AF", marginLeft:3 }}>({count ?? rating})</span>}
+    </span>
+  );
+}
+
+// ─── IMAGE UPLOAD COMPONENT ───────────────────────────────────────────────────
+function ImageUpload({ value, onChange, t }) {
+  const ref = useRef();
+  const [dragging, setDragging] = useState(false);
+
+  const handle = async (file) => {
+    if (!file || !file.type.startsWith("image/")) return;
+    if (file.size > 5 * 1024 * 1024) { alert("Image too large (max 5MB)"); return; }
+    const b64 = await toBase64(file);
+    onChange(b64);
+  };
+
+  return (
+    <div>
+      <div
+        onClick={() => ref.current.click()}
+        onDragOver={e => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={e => { e.preventDefault(); setDragging(false); handle(e.dataTransfer.files[0]); }}
+        style={{ border:`2px dashed ${dragging ? t.A : t.border}`, borderRadius:12, padding:"18px 14px", textAlign:"center", cursor:"pointer", background: dragging ? `${t.A}0a` : t.bg3, transition:"all .2s", position:"relative" }}
+      >
+        {value ? (
+          <div style={{ position:"relative", display:"inline-block" }}>
+            <img src={value} alt="preview" style={{ width:"100%", maxWidth:280, maxHeight:180, objectFit:"cover", borderRadius:8, display:"block", margin:"0 auto" }} />
+            <button onClick={e => { e.stopPropagation(); onChange(""); }} style={{ position:"absolute", top:-8, right:-8, background:t.A, color:"#fff", border:"none", borderRadius:"50%", width:22, height:22, cursor:"pointer", fontSize:13, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
+          </div>
+        ) : (
+          <>
+            <IC n="upload" s={28} c={t.A} />
+            <div style={{ fontWeight:600, fontSize:13, marginTop:8, color:t.text }}>Click to upload or drag & drop</div>
+            <div style={{ fontSize:11, color:t.text2, marginTop:4 }}>PNG, JPG, WEBP — max 5MB</div>
+          </>
+        )}
+      </div>
+      <input ref={ref} type="file" accept="image/*" style={{ display:"none" }} onChange={e => handle(e.target.files[0])} />
+      {/* URL fallback */}
+      <div style={{ marginTop:8, display:"flex", gap:8, alignItems:"center" }}>
+        <span style={{ fontSize:11, color:t.text2, flexShrink:0 }}>Or paste URL:</span>
+        <input
+          placeholder="https://images.unsplash.com/..."
+          className="inp"
+          style={{ fontSize:12, padding:"6px 10px" }}
+          value={value && value.startsWith("http") ? value : ""}
+          onChange={e => onChange(e.target.value)}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+export default function StyleHubNepal() {
+  const [dark, setDark] = useLocalStorage("sh_dark", true);
+  const [products, setProducts] = useLocalStorage("sh_products", SEED_PRODUCTS);
+  const [orders, setOrders] = useLocalStorage("sh_orders", [
+    { id:"SH-1001", date:"2025-04-10", status:"Delivered", total:5698, items:[{name:"Oxford Classic Shirt",qty:1,price:1899},{name:"Slim Fit Chinos",qty:1,price:2299}], payment:"eSewa", addr:"Thamel, Kathmandu" },
+    { id:"SH-1002", date:"2025-04-18", status:"Shipped",   total:2299, items:[{name:"Floral Wrap Dress",qty:1,price:2299}], payment:"COD", addr:"Lakeside, Pokhara" },
+  ]);
+  const [cart, setCart] = useLocalStorage("sh_cart", []);
+  const [wish, setWish] = useLocalStorage("sh_wish", []);
+  const [reviews, setReviews] = useLocalStorage("sh_reviews", {
+    p1:[{ user:"Rohan K.", rating:5, text:"Excellent quality! Fabric is soft and fits perfectly.", date:"2025-04-15", av:"R" }],
+    p11:[{ user:"Anita M.", rating:5, text:"Gorgeous saree, exactly as shown. Zari work is stunning!", date:"2025-04-22", av:"A" }],
+  });
+  const [user, setUser] = useLocalStorage("sh_user", null);
+  const [notifs, setNotifs] = useLocalStorage("sh_notifs", [
+    { id:"n1", text:"Your order SH-1002 has been shipped! 🚚", time:"2h ago", read:false },
+    { id:"n2", text:"New arrivals in Women's Sarees — up to 30% off!", time:"1d ago", read:false },
+    { id:"n3", text:"Use code STYLE20 for 20% off your next order.", time:"2d ago", read:true },
+  ]);
+
+  const [admin, setAdmin] = useState(null);
+  const [page, setPage] = useState("home");
+  const [selProd, setSelProd] = useState(null);
+  const [showCart, setShowCart] = useState(false);
+  const [showNotif, setShowNotif] = useState(false);
+  const [showUMenu, setShowUMenu] = useState(false);
+  const [showMobile, setShowMobile] = useState(false);
+  const [showChat, setShowChat] = useState(false);
+  const [chatMsgs, setChatMsgs] = useState([{ from:"bot", text:"Namaste! 🙏 Welcome to StyleHub Nepal. How can I help?" }]);
+  const [chatIn, setChatIn] = useState("");
+  const [bannerIdx, setBannerIdx] = useState(0);
+  const [searchQ, setSearchQ] = useState("");
+  const [fCat, setFCat] = useState("all");
+  const [fSub, setFSub] = useState("all");
+  const [fPrice, setFPrice] = useState([0,15000]);
+  const [sortBy, setSortBy] = useState("featured");
+  const [viewMode, setViewMode] = useState("grid");
+  const [coStep, setCoStep] = useState(1);
+  const [coForm, setCoForm] = useState({ name:"", email:"", phone:"", addr:"", city:"Kathmandu", pay:"COD", coupon:"", disc:0 });
+  const [selSize, setSelSize] = useState("");
+  const [selColor, setSelColor] = useState("");
+  const [toast, setToast] = useState(null);
+  const [newsletter, setNewsletter] = useState("");
+  const [nlDone, setNlDone] = useState(false);
+  const [adminPage, setAdminPage] = useState("dashboard");
+
+  // Theme
+  const t = dark ? {
+    bg:"#080810", bg2:"#0f0f1a", bg3:"#16162a", card:"#12121f",
+    border:"#252538", text:"#eeeef5", text2:"#7777aa",
+    A:"#e94560", A2:"#7c3aed", AG:"linear-gradient(135deg,#e94560,#7c3aed)",
+    nav:"rgba(8,8,16,.96)", ok:"#10B981", warn:"#F59E0B", info:"#3B82F6", err:"#EF4444",
+  } : {
+    bg:"#f4f4fb", bg2:"#ffffff", bg3:"#ececf8", card:"#ffffff",
+    border:"#ddddf0", text:"#12122a", text2:"#5555aa",
+    A:"#c41230", A2:"#6d28d9", AG:"linear-gradient(135deg,#c41230,#6d28d9)",
+    nav:"rgba(255,255,255,.97)", ok:"#059669", warn:"#D97706", info:"#2563EB", err:"#DC2626",
+  };
+
+  const CSS = `
+    @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500;600;700&display=swap');
+    *{box-sizing:border-box;margin:0;padding:0}
+    html{scroll-behavior:smooth}
+    body{font-family:'DM Sans',sans-serif;background:${t.bg};color:${t.text};transition:background .3s,color .3s;overflow-x:hidden}
+    ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:${t.bg}}::-webkit-scrollbar-thumb{background:${t.A};border-radius:3px}
+    .pf{font-family:'Playfair Display',serif}
+    @keyframes fU{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+    @keyframes fI{from{opacity:0}to{opacity:1}}
+    @keyframes sR{from{transform:translateX(100%)}to{transform:none}}
+    @keyframes sD{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+    @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+    .afu{animation:fU .48s ease forwards}
+    .afi{animation:fI .3s ease forwards}
+    .asr{animation:sR .28s ease forwards}
+    .asd{animation:sD .22s ease forwards}
+    .lift{transition:transform .22s,box-shadow .22s}.lift:hover{transform:translateY(-6px);box-shadow:0 18px 44px rgba(0,0,0,.22)}
+    .scl{transition:transform .18s}.scl:hover{transform:scale(1.03)}
+    .btn{border:none;border-radius:10px;padding:11px 20px;font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;transition:all .18s;letter-spacing:.2px}
+    .bp{background:${t.A};color:#fff}.bp:hover{opacity:.88;transform:translateY(-1px);box-shadow:0 8px 22px ${t.A}44}
+    .ba{background:${t.A2};color:#fff}.ba:hover{opacity:.88;transform:translateY(-1px)}
+    .bgr{background:${t.AG};color:#fff}.bgr:hover{opacity:.9;transform:translateY(-1px)}
+    .bo{background:transparent;color:${t.A};border:1.5px solid ${t.A}}.bo:hover{background:${t.A};color:#fff}
+    .bgh{background:${t.bg3};color:${t.text};border:1.5px solid ${t.border}}.bgh:hover{border-color:${t.A};color:${t.A}}
+    .bsm{padding:7px 14px;font-size:12.5px;border-radius:8px}
+    .blg{padding:14px 32px;font-size:15px}
+    .inp{background:${t.bg3};color:${t.text};border:1.5px solid ${t.border};border-radius:10px;padding:10px 14px;font-size:13.5px;font-family:inherit;outline:none;transition:border-color .2s,box-shadow .2s;width:100%}
+    .inp:focus{border-color:${t.A};box-shadow:0 0 0 3px ${t.A}20}
+    .inp::placeholder{color:${t.text2}}
+    .card{background:${t.card};border:1px solid ${t.border};border-radius:18px}
+    .tag{background:${t.bg3};color:${t.text2};border-radius:8px;padding:3px 10px;font-size:11.5px;font-weight:500;display:inline-block}
+    .fr{display:flex;align-items:center}
+    .fbw{display:flex;align-items:center;justify-content:space-between}
+    .g2{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+    .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
+    .g4{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px}
+    select.inp option{background:${t.bg2};color:${t.text}}
+    @media(max-width:900px){.hm{display:none!important}}
+    @media(max-width:768px){.g2{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}}
+    @media(max-width:480px){.g4{grid-template-columns:1fr}}
+  `;
+
+  useEffect(() => {
+    const id = setInterval(() => setBannerIdx(i => (i+1) % BANNERS.length), 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const fn = () => { setShowNotif(false); setShowUMenu(false); };
+    document.addEventListener("click", fn);
+    return () => document.removeEventListener("click", fn);
+  }, []);
+
+  const showToast = useCallback((msg, type="ok") => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const addToCart = useCallback((prod, size, color) => {
+    const key = `${prod.id}-${size}-${color}`;
+    setCart(prev => {
+      const ex = prev.find(i => i.key === key);
+      if (ex) return prev.map(i => i.key===key ? {...i, qty:i.qty+1} : i);
+      return [...prev, { ...prod, key, size, color, qty:1 }];
+    });
+    showToast(`✓ ${prod.name} added to cart!`);
+    setSelProd(null); setSelSize(""); setSelColor("");
+  }, [showToast]);
+
+  const removeFromCart = key => setCart(p => p.filter(i => i.key !== key));
+  const updateQty = (key, d) => setCart(p => p.map(i => i.key===key ? {...i, qty:Math.max(1,i.qty+d)} : i));
+
+  const toggleWish = id => {
+    const inW = wish.includes(id);
+    setWish(p => inW ? p.filter(x=>x!==id) : [...p, id]);
+    showToast(inW ? "Removed from wishlist" : "❤️ Added to wishlist", inW?"info":"ok");
+  };
+
+  const addReview = (pid, rev) => {
+    setReviews(p => ({ ...p, [pid]: [...(p[pid]||[]), rev] }));
+    showToast("⭐ Review submitted!");
+  };
+
+  const placeOrder = () => {
+    const discAmt = Math.round(cartTotal * coForm.disc / 100);
+    const ship = cartTotal >= 2000 ? 0 : 150;
+    const final = cartTotal + ship - discAmt;
+    const newOrder = {
+      id: `SH-${1003+orders.length}`, date: new Date().toISOString().split("T")[0],
+      status:"Pending", total:final,
+      items: cart.map(i => ({ name:i.name, qty:i.qty, price:i.price })),
+      payment:coForm.pay, addr:`${coForm.addr}, ${coForm.city}`
+    };
+    setOrders(p => [...p, newOrder]);
+    setCart([]); setCoStep(1);
+    setNotifs(p => [{ id:uid(), text:`🎉 Order ${newOrder.id} placed! We'll notify you on dispatch.`, time:"just now", read:false }, ...p]);
+    setPage("orders");
+    showToast("🎉 Order placed successfully!");
+  };
+
+  const sendChat = () => {
+    if (!chatIn.trim()) return;
+    setChatMsgs(p => [...p, { from:"user", text:chatIn }]);
+    setChatIn("");
+    const bots = [
+      "Great question! Our team will respond shortly. 😊",
+      "Free shipping on orders above रू 2000! 🚚",
+      "Track your order in 'My Orders' section.",
+      "We accept eSewa, Khalti, FonePay, COD and more.",
+      "Easy 7-day returns on all products!",
+      "Use code STYLE20 for 20% off! 🎁",
+    ];
+    setTimeout(() => setChatMsgs(p => [...p, { from:"bot", text:bots[Math.floor(Math.random()*bots.length)] }]), 700);
+  };
+
+  const cartTotal = cart.reduce((s,i) => s+i.price*i.qty, 0);
+  const cartCount = cart.reduce((s,i) => s+i.qty, 0);
+  const unreadN = notifs.filter(n => !n.read).length;
+
+  const filtered = products.filter(p => {
+    if (fCat!=="all" && p.cat!==fCat) return false;
+    if (fSub!=="all" && p.sub!==fSub) return false;
+    if (p.price < fPrice[0] || p.price > fPrice[1]) return false;
+    if (searchQ && !p.name.toLowerCase().includes(searchQ.toLowerCase()) && !p.sub.toLowerCase().includes(searchQ.toLowerCase())) return false;
+    if (page==="trending") return p.trending;
+    if (page==="sale") return p.disc >= 25;
+    return true;
+  }).sort((a,b) => {
+    if (sortBy==="pa") return a.price-b.price;
+    if (sortBy==="pd") return b.price-a.price;
+    if (sortBy==="rat") return b.rating-a.rating;
+    if (sortBy==="disc") return b.disc-a.disc;
+    if (sortBy==="new") return b.id.localeCompare(a.id);
+    return (b.featured?1:0)-(a.featured?1:0);
+  });
+
+  // Admin guard
+  if (admin) return (
+    <AdminPanel
+      t={t} CSS={CSS} dark={dark} setDark={setDark}
+      admin={admin} setAdmin={setAdmin}
+      products={products} setProducts={setProducts}
+      orders={orders} setOrders={setOrders}
+      adminPage={adminPage} setAdminPage={setAdminPage}
+      showToast={showToast} toast={toast}
+      fmt={fmt} Stars={Stars} ImageUpload={ImageUpload}
+    />
+  );
+
+  const navLinks = [
+    { id:"home", lbl:"Home" }, { id:"shop", lbl:"Shop" }, { id:"men", lbl:"Men" },
+    { id:"women", lbl:"Women" }, { id:"sale", lbl:"Sale 🔥" }, { id:"trending", lbl:"Trending" },
+  ];
+
+  const navTo = id => {
+    setPage(id);
+    if (id==="men") setFCat("men");
+    else if (id==="women") setFCat("women");
+    else setFCat("all");
+    setSearchQ("");
+  };
+
+  return (
+    <div style={{ background:t.bg, minHeight:"100vh", color:t.text }}>
+      <style>{CSS}</style>
+
+      {/* Toast */}
+      {toast && (
+        <div style={{ position:"fixed", bottom:24, left:"50%", transform:"translateX(-50%)", zIndex:9999, background:toast.type==="err"?t.err:toast.type==="info"?t.info:t.A2, color:"#fff", padding:"13px 24px", borderRadius:12, fontWeight:600, fontSize:13.5, boxShadow:"0 8px 28px rgba(0,0,0,.32)", animation:"fU .28s ease", whiteSpace:"nowrap" }}>
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Promo bar */}
+      <div style={{ background:t.A, color:"#fff", textAlign:"center", fontSize:12, fontWeight:600, padding:"6px 16px", letterSpacing:.4 }}>
+        🎁 FREE SHIPPING on orders above रू 2000 &nbsp;|&nbsp; Code <strong>STYLE20</strong> = 20% OFF &nbsp;|&nbsp; 7-Day Easy Returns
+      </div>
+
+      {/* NAVBAR */}
+      <nav style={{ position:"sticky", top:0, zIndex:1000, background:t.nav, backdropFilter:"blur(22px)", borderBottom:`1px solid ${t.border}` }}>
+        <div className="fbw" style={{ padding:"0 5vw", height:62 }}>
+          <div className="fr" style={{ gap:10, cursor:"pointer" }} onClick={() => navTo("home")}>
+            <div style={{ width:38, height:38, background:t.AG, borderRadius:11, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"Playfair Display,serif", fontWeight:900, color:"#fff", fontSize:19 }}>S</div>
+            <div>
+              <div style={{ fontFamily:"Playfair Display,serif", fontWeight:900, fontSize:17, lineHeight:1.1 }}>StyleHub <span style={{ color:t.A }}>Nepal</span></div>
+              <div style={{ fontSize:8.5, color:t.text2, letterSpacing:2, textTransform:"uppercase" }}>Fashion Store</div>
+            </div>
+          </div>
+
+          <div className="fr hm" style={{ gap:2 }}>
+            {navLinks.map(l => (
+              <button key={l.id} onClick={() => navTo(l.id)} style={{ background:"none", border:"none", borderBottom:page===l.id?`2px solid ${t.A}`:"2px solid transparent", borderRadius:0, padding:"10px 13px", fontSize:13.5, fontWeight:page===l.id?700:400, color:page===l.id?t.A:t.text2, cursor:"pointer", fontFamily:"inherit" }}>
+                {l.lbl}
+              </button>
+            ))}
+          </div>
+
+          <div className="fr hm" style={{ background:t.bg3, border:`1.5px solid ${t.border}`, borderRadius:24, padding:"7px 14px", gap:8, width:215 }}>
+            <IC n="search" s={15} c={t.text2} />
+            <input value={searchQ} onChange={e => { setSearchQ(e.target.value); if(e.target.value){setPage("shop");setFCat("all");} }} placeholder="Search fashion..." style={{ background:"none", border:"none", outline:"none", fontSize:13, color:t.text, width:"100%", fontFamily:"inherit" }} />
+            {searchQ && <span style={{ cursor:"pointer" }} onClick={()=>setSearchQ("")}><IC n="x" s={13} c={t.text2}/></span>}
+          </div>
+
+          <div className="fr" style={{ gap:4 }}>
+            <button onClick={() => setDark(d=>!d)} className="btn bgh bsm" style={{ padding:"8px 10px" }}><IC n={dark?"sun":"moon"} s={17} c={t.text2}/></button>
+
+            {/* Notifs */}
+            <div style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
+              <button onClick={() => { setShowNotif(s=>!s); setShowUMenu(false); }} className="btn bgh bsm" style={{ padding:"8px 10px", position:"relative" }}>
+                <IC n="bell" s={17} c={t.text2}/>
+                {unreadN>0 && <span style={{ position:"absolute", top:4, right:4, width:15, height:15, background:t.A, borderRadius:"50%", fontSize:8.5, fontWeight:900, color:"#fff", display:"flex", alignItems:"center", justifyContent:"center" }}>{unreadN}</span>}
+              </button>
+              {showNotif && (
+                <div className="card asd" style={{ position:"absolute", right:0, top:46, width:300, zIndex:900, overflow:"hidden" }}>
+                  <div className="fbw" style={{ padding:"13px 16px", borderBottom:`1px solid ${t.border}` }}>
+                    <span style={{ fontWeight:700, fontSize:14 }}>Notifications</span>
+                    <button style={{ background:"none", border:"none", cursor:"pointer", fontSize:12, color:t.A }} onClick={()=>setNotifs(p=>p.map(n=>({...n,read:true})))}>Mark all read</button>
+                  </div>
+                  {notifs.slice(0,6).map(n => (
+                    <div key={n.id} onClick={()=>setNotifs(p=>p.map(x=>x.id===n.id?{...x,read:true}:x))} style={{ padding:"11px 16px", borderBottom:`1px solid ${t.border}`, cursor:"pointer", background:n.read?"none":`${t.A}09`, display:"flex", gap:9 }}>
+                      <div style={{ width:7, height:7, borderRadius:"50%", background:n.read?"transparent":t.A, flexShrink:0, marginTop:5 }}/>
+                      <div>
+                        <div style={{ fontSize:13, lineHeight:1.4 }}>{n.text}</div>
+                        <div style={{ fontSize:11, color:t.text2, marginTop:2 }}>{n.time}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Wishlist */}
+            <button onClick={()=>setPage("wishlist")} className="btn bgh bsm" style={{ padding:"8px 10px", position:"relative" }}>
+              <IC n="heart" s={17} c={wish.length>0?t.A:t.text2}/>
+              {wish.length>0 && <span style={{ position:"absolute", top:4, right:4, width:15, height:15, background:t.A, borderRadius:"50%", fontSize:8.5, fontWeight:900, color:"#fff", display:"flex", alignItems:"center", justifyContent:"center" }}>{wish.length}</span>}
+            </button>
+
+            {/* Cart */}
+            <button onClick={()=>setShowCart(true)} className="btn bgh bsm" style={{ padding:"8px 10px", position:"relative" }}>
+              <IC n="cart" s={17} c={cartCount>0?t.A:t.text2}/>
+              {cartCount>0 && <span style={{ position:"absolute", top:4, right:4, width:15, height:15, background:t.A, borderRadius:"50%", fontSize:8.5, fontWeight:900, color:"#fff", display:"flex", alignItems:"center", justifyContent:"center" }}>{cartCount}</span>}
+            </button>
+
+            {/* User */}
+            <div style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
+              <button onClick={()=>{setShowUMenu(s=>!s);setShowNotif(false);}} className="btn bgh bsm" style={{ gap:6 }}>
+                <div style={{ width:24, height:24, borderRadius:"50%", background:user?t.AG:t.bg3, display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:700, color:"#fff" }}>
+                  {user ? user.name[0].toUpperCase() : <IC n="user" s={13} c={t.text2}/>}
+                </div>
+                <span className="hm" style={{ fontSize:13 }}>{user ? user.name.split(" ")[0] : "Login"}</span>
+                <IC n="chD" s={12} c={t.text2}/>
+              </button>
+              {showUMenu && (
+                <div className="card asd" style={{ position:"absolute", right:0, top:46, width:200, zIndex:900, overflow:"hidden" }}>
+                  {user ? (
+                    <>
+                      <div style={{ padding:"13px 16px", borderBottom:`1px solid ${t.border}`, background:t.AG }}>
+                        <div style={{ fontWeight:700, fontSize:13.5, color:"#fff" }}>{user.name}</div>
+                        <div style={{ fontSize:11, color:"rgba(255,255,255,.7)", marginTop:2 }}>{user.email}</div>
+                      </div>
+                      {[["orders","📦 My Orders",null],["wishlist","❤️ Wishlist",wish.length||null],["profile","👤 Profile",null]].map(([pg,lbl,cnt])=>(
+                        <div key={pg} onClick={()=>{setPage(pg);setShowUMenu(false);}} style={{ padding:"10px 16px", cursor:"pointer", fontSize:13, borderBottom:`1px solid ${t.border}`, display:"flex", justifyContent:"space-between" }}>
+                          {lbl}
+                          {cnt>0 && <span style={{ background:t.A, color:"#fff", borderRadius:12, padding:"1px 8px", fontSize:10, fontWeight:800 }}>{cnt}</span>}
+                        </div>
+                      ))}
+                      <div onClick={()=>{setUser(null);setShowUMenu(false);showToast("Logged out.","info");}} style={{ padding:"10px 16px", cursor:"pointer", fontSize:13, color:t.err, display:"flex", alignItems:"center", gap:7 }}>
+                        <IC n="logout" s={14} c={t.err}/> Logout
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div onClick={()=>{setPage("login");setShowUMenu(false);}} style={{ padding:"12px 16px", cursor:"pointer", fontSize:13, fontWeight:600, borderBottom:`1px solid ${t.border}` }}>Sign In</div>
+                      <div onClick={()=>{setPage("register");setShowUMenu(false);}} style={{ padding:"12px 16px", cursor:"pointer", fontSize:13, borderBottom:`1px solid ${t.border}` }}>Create Account</div>
+                      <div onClick={()=>{setAdmin({name:"Admin",email:"admin@stylehub.np"});setShowUMenu(false);}} style={{ padding:"10px 16px", cursor:"pointer", fontSize:12, color:t.A2, display:"flex", alignItems:"center", gap:7 }}>
+                        <IC n="shield" s={13} c={t.A2}/> Admin Panel
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile menu */}
+            <button onClick={()=>setShowMobile(true)} className="btn bgh bsm" style={{ padding:"8px 10px" }}>
+              <IC n="menu" s={19} c={t.text}/>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      {/* Mobile drawer */}
+      {showMobile && (
+        <div style={{ position:"fixed", inset:0, zIndex:2000 }}>
+          <div style={{ position:"absolute", inset:0, background:"rgba(0,0,0,.6)" }} onClick={()=>setShowMobile(false)}/>
+          <div className="asr" style={{ position:"absolute", right:0, top:0, width:280, height:"100%", background:t.bg2, borderLeft:`1px solid ${t.border}`, display:"flex", flexDirection:"column" }}>
+            <div className="fbw" style={{ padding:"18px", borderBottom:`1px solid ${t.border}` }}>
+              <span style={{ fontFamily:"Playfair Display,serif", fontWeight:700 }}>StyleHub <span style={{color:t.A}}>Nepal</span></span>
+              <button onClick={()=>setShowMobile(false)} style={{ background:"none", border:"none", cursor:"pointer" }}><IC n="x" s={21} c={t.text}/></button>
+            </div>
+            <div style={{ padding:"12px 14px", borderBottom:`1px solid ${t.border}` }}>
+              <div className="fr" style={{ background:t.bg3, border:`1px solid ${t.border}`, borderRadius:10, padding:"8px 12px", gap:8 }}>
+                <IC n="search" s={14} c={t.text2}/>
+                <input value={searchQ} onChange={e=>{setSearchQ(e.target.value);if(e.target.value){setPage("shop");setFCat("all");setShowMobile(false);}}} placeholder="Search..." style={{ background:"none", border:"none", outline:"none", fontSize:13, color:t.text, width:"100%", fontFamily:"inherit" }}/>
+              </div>
+            </div>
+            <div style={{ flex:1, overflowY:"auto" }}>
+              {navLinks.map(l => (
+                <div key={l.id} onClick={()=>{navTo(l.id);setShowMobile(false);}} style={{ padding:"14px 18px", cursor:"pointer", fontSize:15, fontWeight:page===l.id?700:400, color:page===l.id?t.A:t.text, borderBottom:`1px solid ${t.border}` }}>
+                  {l.lbl}
+                </div>
+              ))}
+              <div style={{ padding:"14px 18px" }}>
+                {user ? (
+                  <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+                    <div style={{ fontSize:13, fontWeight:700, color:t.text2, textTransform:"uppercase", letterSpacing:1, marginBottom:4 }}>Account</div>
+                    {[["orders","📦 Orders"],["wishlist","❤️ Wishlist"],["profile","👤 Profile"]].map(([pg,lbl])=>(
+                      <div key={pg} onClick={()=>{setPage(pg);setShowMobile(false);}} style={{ fontSize:14, cursor:"pointer" }}>{lbl}</div>
+                    ))}
+                    <div onClick={()=>{setUser(null);setShowMobile(false);}} style={{ fontSize:14, color:t.err, cursor:"pointer" }}>Logout</div>
+                  </div>
+                ) : (
+                  <div className="fr" style={{ gap:9, marginTop:4 }}>
+                    <button className="btn bp bsm" style={{ flex:1 }} onClick={()=>{setPage("login");setShowMobile(false);}}>Login</button>
+                    <button className="btn bgh bsm" style={{ flex:1 }} onClick={()=>{setPage("register");setShowMobile(false);}}>Register</button>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div style={{ padding:14, borderTop:`1px solid ${t.border}` }}>
+              <button onClick={()=>setDark(d=>!d)} className="btn bgh" style={{ width:"100%", justifyContent:"center" }}>
+                <IC n={dark?"sun":"moon"} s={16} c={t.text2}/> {dark?"Light Mode":"Dark Mode"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAGE ROUTER */}
+      <main>
+        {page==="home" && <HomePage t={t} products={products} BANNERS={BANNERS} bannerIdx={bannerIdx} setBannerIdx={setBannerIdx} navTo={navTo} setSelProd={setSelProd} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars} newsletter={newsletter} setNewsletter={setNewsletter} nlDone={nlDone} setNlDone={setNlDone} showToast={showToast}/>}
+        {["shop","men","women","sale","trending"].includes(page) && <ShopPage t={t} products={filtered} allProducts={products} navTo={navTo} setSelProd={setSelProd} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars} fCat={fCat} setFCat={setFCat} fSub={fSub} setFSub={setFSub} fPrice={fPrice} setFPrice={setFPrice} sortBy={sortBy} setSortBy={setSortBy} viewMode={viewMode} setViewMode={setViewMode} page={page}/>}
+        {page==="wishlist" && <WishlistPage t={t} products={products} wish={wish} toggleWish={toggleWish} setSelProd={setSelProd} fmt={fmt} Stars={Stars} navTo={navTo}/>}
+        {page==="orders" && <OrdersPage t={t} orders={orders} fmt={fmt}/>}
+        {page==="login" && <AuthPage t={t} mode="login" setUser={setUser} navTo={navTo} showToast={showToast} setAdmin={setAdmin}/>}
+        {page==="register" && <AuthPage t={t} mode="register" setUser={setUser} navTo={navTo} showToast={showToast} setAdmin={setAdmin}/>}
+        {page==="profile" && <ProfilePage t={t} user={user} setUser={setUser} showToast={showToast} orders={orders} wish={wish}/>}
+        {page==="checkout" && <CheckoutPage t={t} cart={cart} cartTotal={cartTotal} fmt={fmt} coForm={coForm} setCoForm={setCoForm} coStep={coStep} setCoStep={setCoStep} placeOrder={placeOrder} showToast={showToast} COUPONS={COUPONS} user={user}/>}
+        {page==="sizeguide" && <SizeGuide t={t} navTo={navTo}/>}
+      </main>
+
+      {/* Product Modal */}
+      {selProd && <ProductModal t={t} prod={selProd} reviews={reviews[selProd.id]||[]} addReview={addReview} onClose={()=>{setSelProd(null);setSelSize("");setSelColor("");}} addToCart={addToCart} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars} selSize={selSize} setSelSize={setSelSize} selColor={selColor} setSelColor={setSelColor} showToast={showToast} user={user} navTo={navTo}/>}
+
+      {/* Cart Drawer */}
+      {showCart && <CartDrawer t={t} cart={cart} cartTotal={cartTotal} removeFromCart={removeFromCart} updateQty={updateQty} fmt={fmt} onClose={()=>setShowCart(false)} navTo={navTo} user={user} showToast={showToast}/>}
+
+      {/* Live Chat */}
+      <div style={{ position:"fixed", bottom:22, right:22, zIndex:998 }}>
+        {showChat && (
+          <div className="card afi" style={{ position:"absolute", bottom:66, right:0, width:315, boxShadow:"0 20px 60px rgba(0,0,0,.4)", overflow:"hidden" }}>
+            <div style={{ background:t.AG, padding:"13px 16px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+              <div>
+                <div style={{ fontWeight:700, color:"#fff", fontSize:14 }}>StyleHub Support 💬</div>
+                <div style={{ fontSize:11, color:"rgba(255,255,255,.8)" }}>● Online — replies instantly</div>
+              </div>
+              <button onClick={()=>setShowChat(false)} style={{ background:"none", border:"none", cursor:"pointer" }}><IC n="x" s={17} c="#fff"/></button>
+            </div>
+            <div style={{ height:240, overflowY:"auto", padding:12, display:"flex", flexDirection:"column", gap:9 }}>
+              {chatMsgs.map((m,i) => (
+                <div key={i} style={{ display:"flex", justifyContent:m.from==="user"?"flex-end":"flex-start" }}>
+                  {m.from==="bot" && <div style={{ width:24, height:24, borderRadius:"50%", background:t.AG, display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:700, color:"#fff", marginRight:7, flexShrink:0, alignSelf:"flex-end" }}>S</div>}
+                  <div style={{ background:m.from==="user"?t.A:t.bg3, color:m.from==="user"?"#fff":t.text, borderRadius:m.from==="user"?"17px 17px 4px 17px":"17px 17px 17px 4px", padding:"8px 12px", fontSize:13, maxWidth:"82%", lineHeight:1.45 }}>{m.text}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ padding:"9px 12px", borderTop:`1px solid ${t.border}`, display:"flex", gap:7 }}>
+              <input value={chatIn} onChange={e=>setChatIn(e.target.value)} onKeyDown={e=>e.key==="Enter"&&sendChat()} placeholder="Type a message..." className="inp" style={{ borderRadius:20, padding:"8px 12px", fontSize:13 }}/>
+              <button onClick={sendChat} className="btn bp" style={{ borderRadius:20, padding:"8px 12px" }}><IC n="send" s={14} c="#fff"/></button>
+            </div>
+          </div>
+        )}
+        <button onClick={()=>setShowChat(s=>!s)} style={{ background:t.AG, border:"none", borderRadius:"50%", width:52, height:52, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", boxShadow:`0 6px 24px ${t.A}44`, animation:showChat?"none":"pulse 2.5s infinite" }}>
+          <IC n={showChat?"x":"chat"} s={22} c="#fff"/>
+        </button>
+      </div>
+
+      {/* FOOTER */}
+      <footer style={{ background:t.bg2, borderTop:`1px solid ${t.border}`, marginTop:60 }}>
+        <div style={{ padding:"48px 5vw 36px", display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(195px,1fr))", gap:32 }}>
+          <div>
+            <div style={{ fontFamily:"Playfair Display,serif", fontWeight:900, fontSize:21, marginBottom:12 }}>StyleHub <span style={{color:t.A}}>Nepal</span></div>
+            <p style={{ fontSize:13, color:t.text2, lineHeight:1.8, maxWidth:230, marginBottom:16 }}>Nepal's premier online fashion destination. Premium clothing, authentic sarees, and trendy accessories — delivered to your door.</p>
+            <div className="fr" style={{ gap:8 }}>
+              {[["ig","#E1306C"],["fb","#1877F2"],["tw","#1DA1F2"]].map(([n,c])=>(
+                <div key={n} style={{ width:34, height:34, background:`${c}15`, border:`1px solid ${c}33`, borderRadius:9, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer" }} className="scl"><IC n={n} s={15} c={c}/></div>
+              ))}
+            </div>
+          </div>
+          {[
+            { title:"Quick Links", links:[["home","Home"],["shop","All Products"],["men","Men's Fashion"],["women","Women's Fashion"],["sale","Sale & Offers"]] },
+            { title:"Customer Help", links:[["orders","Track Order"],["sizeguide","Size Guide"],["#","Return Policy"],["#","Contact Us"],["#","FAQs"]] },
+            { title:"We Accept", links:[["#","eSewa 🟢"],["#","Khalti 🟣"],["#","FonePay 📱"],["#","Connect IPS 🏦"],["#","Cash on Delivery 💵"]] },
+          ].map(col => (
+            <div key={col.title}>
+              <div style={{ fontWeight:700, fontSize:14, marginBottom:14 }}>{col.title}</div>
+              {col.links.map(([href,lbl]) => (
+                <div key={lbl} onClick={()=>["home","shop","men","women","sale","orders","sizeguide"].includes(href)&&navTo(href)} style={{ fontSize:13, color:t.text2, marginBottom:9, cursor:"pointer" }} onMouseEnter={e=>e.target.style.color=t.A} onMouseLeave={e=>e.target.style.color=t.text2}>{lbl}</div>
+              ))}
+            </div>
+          ))}
+          <div>
+            <div style={{ fontWeight:700, fontSize:14, marginBottom:14 }}>Contact</div>
+            {[["map","Thamel, Kathmandu"],["phone","+977-9841-STYLEHUB"],["mail","hello@stylehubnepal.com"]].map(([n,txt])=>(
+              <div key={n} className="fr" style={{ gap:9, marginBottom:11 }}>
+                <div style={{ width:28, height:28, background:`${t.A}15`, borderRadius:7, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}><IC n={n} s={13} c={t.A}/></div>
+                <span style={{ fontSize:12.5, color:t.text2 }}>{txt}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{ padding:"14px 5vw", borderTop:`1px solid ${t.border}`, borderBottom:`1px solid ${t.border}`, display:"flex", gap:9, flexWrap:"wrap", alignItems:"center" }}>
+          <span style={{ fontSize:12, color:t.text2, fontWeight:600 }}>Secure Payments:</span>
+          {["eSewa","Khalti","FonePay","ConnectIPS","Visa","MasterCard","COD"].map(p=>(
+            <div key={p} style={{ background:t.bg3, border:`1px solid ${t.border}`, borderRadius:7, padding:"4px 11px", fontSize:11.5, fontWeight:600, color:t.text2 }}>{p}</div>
+          ))}
+        </div>
+        <div className="fbw" style={{ padding:"14px 5vw", flexWrap:"wrap", gap:10 }}>
+          <div style={{ fontSize:12, color:t.text2 }}>© 2025 StyleHub Nepal Pvt. Ltd. Made with ❤️ in Nepal.</div>
+          <div className="fr" style={{ gap:14 }}>
+            {["Privacy","Terms","Cookies"].map(l=><span key={l} style={{ fontSize:11, color:t.text2, cursor:"pointer" }}>{l}</span>)}
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+// ─── SECTION TITLE ────────────────────────────────────────────────────────────
+function SecTitle({ t, label, title, action }) {
+  return (
+    <div className="fbw" style={{ marginBottom:6 }}>
+      <div>
+        <div style={{ fontSize:11, fontWeight:700, color:t.A, textTransform:"uppercase", letterSpacing:2.5, marginBottom:6, display:"flex", alignItems:"center", gap:8 }}>
+          <div style={{ width:18, height:2, background:t.A }}/>{label}
+        </div>
+        <h2 className="pf" style={{ fontSize:"clamp(19px,2.5vw,28px)", fontWeight:800 }}>{title}</h2>
+      </div>
+      {action && <button className="btn bo bsm" onClick={action}>View All →</button>}
+    </div>
+  );
+}
+
+// ─── PRODUCT GRID ─────────────────────────────────────────────────────────────
+function PGrid({ t, products, setSelProd, wish, toggleWish, fmt, Stars }) {
+  return (
+    <div className="g4" style={{ marginTop:12 }}>
+      {products.map((p,i) => (
+        <div key={p.id} className="lift afu card" style={{ overflow:"hidden", animationDelay:`${Math.min(i,8)*.05}s` }}>
+          <div style={{ position:"relative", overflow:"hidden" }}>
+            <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt={p.name} onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:"100%", height:230, objectFit:"cover", cursor:"pointer", transition:"transform .42s", display:"block" }} onClick={()=>setSelProd(p)} onMouseEnter={e=>e.target.style.transform="scale(1.06)"} onMouseLeave={e=>e.target.style.transform="scale(1)"}/>
+            <div style={{ position:"absolute", top:10, left:10, display:"flex", flexDirection:"column", gap:5 }}>
+              {p.disc>0 && <span style={{ background:t.A, color:"#fff", borderRadius:12, padding:"2px 9px", fontSize:11, fontWeight:700 }}>-{p.disc}%</span>}
+              {p.trending && <span style={{ background:"#F59E0B", color:"#000", borderRadius:12, padding:"2px 9px", fontSize:11, fontWeight:700 }}>🔥 Hot</span>}
+              {p.stock<=5 && p.stock>0 && <span style={{ background:t.err, color:"#fff", borderRadius:12, padding:"2px 9px", fontSize:11, fontWeight:700 }}>Low Stock</span>}
+              {p.stock===0 && <span style={{ background:"#6B7280", color:"#fff", borderRadius:12, padding:"2px 9px", fontSize:11, fontWeight:700 }}>Out of Stock</span>}
+            </div>
+            <button onClick={()=>toggleWish(p.id)} style={{ position:"absolute", top:10, right:10, width:32, height:32, borderRadius:"50%", background:wish.includes(p.id)?t.A:"rgba(255,255,255,.88)", border:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", boxShadow:"0 2px 8px rgba(0,0,0,.18)", transition:"all .18s" }}>
+              <IC n={wish.includes(p.id)?"heartF":"heart"} s={15} c={wish.includes(p.id)?"#fff":t.err}/>
+            </button>
+          </div>
+          <div style={{ padding:"13px 14px 15px" }}>
+            <div style={{ fontSize:10.5, color:t.text2, marginBottom:3 }}>{p.sub} · {p.cat}</div>
+            <div style={{ fontWeight:700, fontSize:13.5, marginBottom:5, lineHeight:1.3, cursor:"pointer" }} onClick={()=>setSelProd(p)}>{p.name}</div>
+            <Stars rating={p.rating} showNum count={p.rCount} sz={12}/>
+            <div className="fr" style={{ gap:5, marginTop:7, marginBottom:9 }}>
+              {p.colors.slice(0,4).map(c=><div key={c} style={{ width:13, height:13, borderRadius:"50%", background:c, border:`1.5px solid ${t.border}` }}/>)}
+            </div>
+            <div className="fbw" style={{ alignItems:"flex-end" }}>
+              <div>
+                <div style={{ fontWeight:800, fontSize:16, color:t.A }}>{fmt(p.price)}</div>
+                <div style={{ fontSize:11, color:t.text2, textDecoration:"line-through" }}>{fmt(p.mrp)}</div>
+              </div>
+              <button className="btn bp bsm" style={{ padding:"7px 12px", fontSize:12 }} onClick={()=>setSelProd(p)} disabled={p.stock===0}>
+                <IC n="cart" s={12} c="#fff"/> {p.stock===0?"Sold Out":"Add"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── HOME PAGE ────────────────────────────────────────────────────────────────
+function HomePage({ t, products, BANNERS, bannerIdx, setBannerIdx, navTo, setSelProd, wish, toggleWish, fmt, Stars, newsletter, setNewsletter, nlDone, setNlDone, showToast }) {
+  const featured = products.filter(p=>p.featured).slice(0,8);
+  const trending = products.filter(p=>p.trending).slice(0,8);
+  const newArr = [...products].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,4);
+
+  return (
+    <div>
+      {/* Banner */}
+      <div style={{ position:"relative", height:"clamp(340px,55vh,540px)", overflow:"hidden" }}>
+        {BANNERS.map((b,i) => (
+          <div key={b.id} style={{ position:"absolute", inset:0, background:b.bg, opacity:i===bannerIdx?1:0, transition:"opacity .85s ease", display:"flex", alignItems:"center" }}>
+            <div style={{ padding:"0 8vw", position:"relative", zIndex:1, maxWidth:580 }}>
+              <div style={{ fontSize:11, letterSpacing:5, color:b.accent, fontWeight:700, textTransform:"uppercase", marginBottom:12, display:"flex", alignItems:"center", gap:8 }}>
+                <div style={{ width:20, height:2, background:b.accent }}/> New Collection 2025
+              </div>
+              <h1 className="pf" style={{ fontSize:"clamp(28px,5vw,58px)", fontWeight:900, lineHeight:1.08, marginBottom:14, color:"#fff" }}>{b.title}</h1>
+              <p style={{ fontSize:"clamp(13px,1.5vw,16px)", color:"rgba(255,255,255,.72)", marginBottom:28, lineHeight:1.65 }}>Discover Nepal's finest fashion — quality meets style.</p>
+              <div className="fr" style={{ gap:12 }}>
+                <button onClick={()=>navTo("shop")} style={{ background:b.accent, color:"#fff", border:"none", borderRadius:11, padding:"13px 28px", fontSize:14, fontWeight:700, cursor:"pointer", boxShadow:`0 8px 26px ${b.accent}55` }}>{b.cta} →</button>
+                <button onClick={()=>navTo("sale")} style={{ background:"rgba(255,255,255,.14)", color:"#fff", border:"1.5px solid rgba(255,255,255,.38)", borderRadius:11, padding:"13px 20px", fontSize:14, fontWeight:600, cursor:"pointer" }}>View Sale</button>
+              </div>
+            </div>
+          </div>
+        ))}
+        <button onClick={()=>setBannerIdx(i=>(i-1+BANNERS.length)%BANNERS.length)} style={{ position:"absolute", left:16, top:"50%", transform:"translateY(-50%)", background:"rgba(255,255,255,.13)", backdropFilter:"blur(10px)", border:"1px solid rgba(255,255,255,.22)", borderRadius:"50%", width:44, height:44, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", zIndex:2 }}><IC n="chL" s={20} c="#fff"/></button>
+        <button onClick={()=>setBannerIdx(i=>(i+1)%BANNERS.length)} style={{ position:"absolute", right:16, top:"50%", transform:"translateY(-50%)", background:"rgba(255,255,255,.13)", backdropFilter:"blur(10px)", border:"1px solid rgba(255,255,255,.22)", borderRadius:"50%", width:44, height:44, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", zIndex:2 }}><IC n="chR" s={20} c="#fff"/></button>
+        <div style={{ position:"absolute", bottom:18, left:"50%", transform:"translateX(-50%)", display:"flex", gap:7, zIndex:2 }}>
+          {BANNERS.map((_,i)=><div key={i} onClick={()=>setBannerIdx(i)} style={{ width:i===bannerIdx?28:8, height:8, borderRadius:4, background:i===bannerIdx?"#fff":"rgba(255,255,255,.36)", cursor:"pointer", transition:"all .32s" }}/>)}
+        </div>
+      </div>
+
+      {/* Stats bar */}
+      <div style={{ background:t.AG, padding:"16px 5vw" }}>
+        <div style={{ display:"flex", justifyContent:"space-around", flexWrap:"wrap", gap:14 }}>
+          {[["50,000+","Happy Customers"],["1,200+","Products"],["4.8★","Avg Rating"],["Free","Shipping ≥ रू 2000"]].map(([v,l])=>(
+            <div key={l} style={{ textAlign:"center" }}>
+              <div className="pf" style={{ fontWeight:900, fontSize:20, color:"#fff" }}>{v}</div>
+              <div style={{ fontSize:11.5, color:"rgba(255,255,255,.72)", marginTop:2 }}>{l}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Categories */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <SecTitle t={t} label="Browse by Category" title="What Are You Looking For?" action={()=>navTo("shop")}/>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(128px,1fr))", gap:12, marginTop:24 }}>
+          {[
+            {emoji:"👔",lbl:"Shirts",   cat:"men",   clr:"#1e40af",cnt:120},
+            {emoji:"👗",lbl:"Dresses",  cat:"women", clr:"#7c3aed",cnt:85},
+            {emoji:"🥻",lbl:"Sarees",   cat:"women", clr:"#b91c1c",cnt:64},
+            {emoji:"🧥",lbl:"Jackets",  cat:"men",   clr:"#065f46",cnt:48},
+            {emoji:"👟",lbl:"Men Shoes",cat:"men",   clr:"#92400e",cnt:96},
+            {emoji:"👠",lbl:"W. Shoes", cat:"women", clr:"#9d174d",cnt:72},
+            {emoji:"👜",lbl:"Bags",     cat:"women", clr:"#1e3a5f",cnt:40},
+            {emoji:"👕",lbl:"Tops",     cat:"women", clr:"#14532d",cnt:110},
+          ].map(c=>(
+            <div key={c.lbl} className="lift" onClick={()=>navTo(c.cat)} style={{ background:`linear-gradient(145deg,${c.clr}2e,${c.clr}12)`, border:`1.5px solid ${c.clr}38`, borderRadius:14, padding:"18px 12px", textAlign:"center", cursor:"pointer" }}>
+              <div style={{ fontSize:28, marginBottom:6 }}>{c.emoji}</div>
+              <div style={{ fontWeight:700, fontSize:12.5 }}>{c.lbl}</div>
+              <div style={{ fontSize:11, color:t.text2, marginTop:2 }}>{c.cnt}+ styles</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Featured */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <SecTitle t={t} label="Hand-Picked For You" title="Featured Products" action={()=>navTo("shop")}/>
+        <PGrid t={t} products={featured} setSelProd={setSelProd} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars}/>
+      </section>
+
+      {/* Promo duo */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <div className="g2">
+          {[
+            {bg:"linear-gradient(135deg,#1a0a2e,#0f3460)",title:"Men's Exclusive",sub:"Up to 40% OFF",cta:"Shop Men",pg:"men"},
+            {bg:"linear-gradient(135deg,#2d1b69,#6b21a8)",title:"Women's Festive",sub:"New arrivals just dropped",cta:"Shop Women",pg:"women"},
+          ].map(b=>(
+            <div key={b.title} onClick={()=>navTo(b.pg)} className="scl" style={{ background:b.bg, borderRadius:16, padding:"28px 24px", position:"relative", overflow:"hidden", minHeight:160, cursor:"pointer", display:"flex", flexDirection:"column", justifyContent:"flex-end" }}>
+              <div className="pf" style={{ fontWeight:800, fontSize:19, color:"#fff", marginBottom:5 }}>{b.title}</div>
+              <div style={{ fontSize:13, color:"rgba(255,255,255,.7)", marginBottom:13 }}>{b.sub}</div>
+              <button style={{ background:"rgba(255,255,255,.18)", color:"#fff", border:"1.5px solid rgba(255,255,255,.38)", borderRadius:8, padding:"7px 16px", fontSize:13, fontWeight:700, cursor:"pointer", width:"fit-content" }}>{b.cta} →</button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Trending */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <SecTitle t={t} label="🔥 What's Hot" title="Trending This Week" action={()=>navTo("trending")}/>
+        <PGrid t={t} products={trending} setSelProd={setSelProd} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars}/>
+      </section>
+
+      {/* New arrivals */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <SecTitle t={t} label="Just Dropped" title="New Arrivals" action={()=>navTo("shop")}/>
+        <div className="g4" style={{ marginTop:12 }}>
+          {newArr.map((p,i)=>(
+            <div key={p.id} className="lift afu card" style={{ overflow:"hidden", animationDelay:`${i*.06}s` }}>
+              <div style={{ position:"relative" }}>
+                <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" style={{ width:"100%", height:210, objectFit:"cover", cursor:"pointer", display:"block" }} onClick={()=>setSelProd(p)}/>
+                <div style={{ position:"absolute", top:10, left:10 }}><span style={{ background:t.ok, color:"#fff", borderRadius:12, padding:"2px 9px", fontSize:11, fontWeight:700 }}>NEW</span></div>
+              </div>
+              <div style={{ padding:"13px 14px" }}>
+                <div style={{ fontWeight:700, fontSize:13.5, marginBottom:4 }}>{p.name}</div>
+                <div className="fr" style={{ gap:8, marginTop:7 }}>
+                  <span style={{ fontWeight:800, fontSize:15, color:t.A }}>{fmt(p.price)}</span>
+                  <span style={{ fontSize:11, color:t.text2, textDecoration:"line-through" }}>{fmt(p.mrp)}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Feature strip */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <div style={{ background:t.bg2, border:`1px solid ${t.border}`, borderRadius:20, padding:"30px 5%", display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))", gap:22 }}>
+          {[
+            {n:"truck", title:"Free Delivery",   sub:"On orders ≥ रू 2000",  c:t.info},
+            {n:"repeat",title:"7-Day Returns",    sub:"No questions asked",   c:t.ok},
+            {n:"shield",title:"Secure Payment",   sub:"100% encrypted",       c:t.A2},
+            {n:"award", title:"Authentic Items",  sub:"Certified quality",    c:t.warn},
+            {n:"zap",   title:"Fast Dispatch",    sub:"Same-day before 2 PM", c:t.A},
+          ].map(f=>(
+            <div key={f.n} className="fr" style={{ gap:13 }}>
+              <div style={{ width:42, height:42, background:`${f.c}18`, borderRadius:11, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}><IC n={f.n} s={20} c={f.c}/></div>
+              <div>
+                <div style={{ fontWeight:700, fontSize:13 }}>{f.title}</div>
+                <div style={{ fontSize:11.5, color:t.text2, marginTop:2 }}>{f.sub}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Instagram grid */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <SecTitle t={t} label="@stylehubnepal" title="StyleHub on Instagram"/>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(6,1fr)", gap:8, marginTop:22 }}>
+          {products.slice(0,6).map(p=>(
+            <div key={p.id} className="scl" style={{ aspectRatio:"1", borderRadius:12, overflow:"hidden", cursor:"pointer", position:"relative" }}>
+              <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:"100%", height:"100%", objectFit:"cover", transition:"transform .4s" }} onMouseEnter={e=>e.target.style.transform="scale(1.08)"} onMouseLeave={e=>e.target.style.transform="scale(1)"}/>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Newsletter */}
+      <section style={{ padding:"54px 5vw 0" }}>
+        <div style={{ background:t.AG, borderRadius:20, padding:"46px 6%", display:"flex", flexDirection:"column", alignItems:"center", textAlign:"center", position:"relative", overflow:"hidden" }}>
+          <div style={{ position:"absolute", top:-40, right:-40, width:170, height:170, background:"rgba(255,255,255,.07)", borderRadius:"50%" }}/>
+          <div style={{ position:"absolute", bottom:-30, left:-30, width:130, height:130, background:"rgba(255,255,255,.04)", borderRadius:"50%" }}/>
+          <div style={{ position:"relative", zIndex:1 }}>
+            <h2 className="pf" style={{ fontSize:"clamp(20px,3.5vw,36px)", fontWeight:900, color:"#fff", marginBottom:10 }}>Get 15% Off Your First Order</h2>
+            <p style={{ fontSize:14, color:"rgba(255,255,255,.7)", marginBottom:24, maxWidth:400 }}>Subscribe for exclusive deals, new arrivals, and flash sale alerts.</p>
+            {nlDone ? (
+              <div style={{ background:"rgba(255,255,255,.18)", borderRadius:12, padding:"13px 24px", color:"#fff", fontWeight:700 }}>🎉 Subscribed! Check your email for 15% off.</div>
+            ) : (
+              <div className="fr" style={{ gap:9, maxWidth:390, width:"100%" }}>
+                <input value={newsletter} onChange={e=>setNewsletter(e.target.value)} placeholder="Enter your email..." style={{ flex:1, background:"rgba(255,255,255,.18)", border:"1.5px solid rgba(255,255,255,.3)", borderRadius:10, padding:"12px 15px", fontSize:13.5, color:"#fff", outline:"none", fontFamily:"inherit" }}/>
+                <button onClick={()=>{if(!newsletter.includes("@")){showToast("Enter valid email","err");return;}setNlDone(true);showToast("🎉 Subscribed!");}} style={{ background:"#fff", color:t.A, border:"none", borderRadius:10, padding:"12px 18px", fontSize:14, fontWeight:800, cursor:"pointer", flexShrink:0 }}>Subscribe →</button>
+              </div>
+            )}
+            <p style={{ fontSize:11, color:"rgba(255,255,255,.5)", marginTop:11 }}>No spam. Code: NEWUSER15</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ─── SHOP PAGE ────────────────────────────────────────────────────────────────
+function ShopPage({ t, products, allProducts, navTo, setSelProd, wish, toggleWish, fmt, Stars, fCat, setFCat, fSub, setFSub, fPrice, setFPrice, sortBy, setSortBy, viewMode, setViewMode, page }) {
+  const [showF, setShowF] = useState(true);
+  const subMap = { men:["all","Shirts","Pants","Jackets","Shoes"], women:["all","Dresses","Tops","Sarees","Bags","Shoes"], all:[] };
+  const subs = subMap[fCat]||[];
+  const titles = { shop:"All Products", men:"Men's Fashion", women:"Women's Fashion", sale:"🔥 Sale & Offers", trending:"🔥 Trending Now" };
+
+  useEffect(() => {
+    if (page==="men") setFCat("men");
+    else if (page==="women") setFCat("women");
+    else if (["shop","trending","sale"].includes(page)) setFCat("all");
+  }, [page]);
+
+  return (
+    <div style={{ padding:"32px 5vw", minHeight:"70vh" }}>
+      <div className="fbw" style={{ marginBottom:20, flexWrap:"wrap", gap:12 }}>
+        <div>
+          <h1 className="pf" style={{ fontSize:"clamp(20px,3vw,28px)", fontWeight:800 }}>{titles[page]}</h1>
+          <div style={{ fontSize:13, color:t.text2, marginTop:3 }}><strong style={{color:t.text}}>{products.length}</strong> products</div>
+        </div>
+        <div className="fr" style={{ gap:9, flexWrap:"wrap" }}>
+          <button onClick={()=>setShowF(s=>!s)} className="btn bgh bsm" style={{ gap:6 }}><IC n="filter" s={14} c={t.text2}/>{showF?"Hide Filters":"Show Filters"}</button>
+          <select value={sortBy} onChange={e=>setSortBy(e.target.value)} className="inp" style={{ width:"auto", padding:"7px 13px", fontSize:13, borderRadius:9 }}>
+            <option value="featured">Featured</option>
+            <option value="new">Newest First</option>
+            <option value="pa">Price: Low → High</option>
+            <option value="pd">Price: High → Low</option>
+            <option value="rat">Top Rated</option>
+            <option value="disc">Best Discount</option>
+          </select>
+          <div className="fr" style={{ gap:5 }}>
+            {["grid","list"].map(v=>(
+              <button key={v} onClick={()=>setViewMode(v)} className="btn bsm" style={{ background:viewMode===v?t.A:t.bg3, color:viewMode===v?"#fff":t.text2, border:`1.5px solid ${viewMode===v?t.A:t.border}`, borderRadius:8, padding:"7px 10px" }}>
+                <IC n={v} s={15} c={viewMode===v?"#fff":t.text2}/>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="fr" style={{ gap:20, alignItems:"flex-start" }}>
+        {showF && (
+          <aside className="afi card" style={{ width:215, flexShrink:0, padding:18, position:"sticky", top:76 }}>
+            <div className="fbw" style={{ marginBottom:15 }}>
+              <div className="fr" style={{ gap:7 }}><IC n="filter" s={14} c={t.A}/><span style={{ fontWeight:700, fontSize:13.5 }}>Filters</span></div>
+              <button style={{ background:"none", border:"none", cursor:"pointer", fontSize:12, color:t.A }} onClick={()=>{setFCat("all");setFSub("all");setFPrice([0,15000]);}}>Reset</button>
+            </div>
+            <div style={{ fontSize:10.5, fontWeight:700, color:t.text2, textTransform:"uppercase", letterSpacing:1.2, marginBottom:8 }}>Category</div>
+            {["all","men","women"].map(c=>(
+              <div key={c} onClick={()=>{setFCat(c);setFSub("all");}} style={{ padding:"7px 10px", borderRadius:8, cursor:"pointer", fontSize:13, fontWeight:fCat===c?700:400, background:fCat===c?`${t.A}1a`:"none", color:fCat===c?t.A:t.text, marginBottom:3, textTransform:"capitalize", display:"flex", alignItems:"center", gap:7 }}>
+                {fCat===c&&<IC n="check" s={12} c={t.A}/>}{c==="all"?"All":c==="men"?"👔 Men":"👗 Women"}
+              </div>
+            ))}
+            {subs.length>0 && <>
+              <div style={{ fontSize:10.5, fontWeight:700, color:t.text2, textTransform:"uppercase", letterSpacing:1.2, marginBottom:8, marginTop:13 }}>Sub-Category</div>
+              {subs.map(s=>(
+                <div key={s} onClick={()=>setFSub(s)} style={{ padding:"6px 10px", borderRadius:8, cursor:"pointer", fontSize:13, fontWeight:fSub===s?700:400, background:fSub===s?`${t.A}1a`:"none", color:fSub===s?t.A:t.text, marginBottom:3 }}>
+                  {s==="all"?"All":s}
+                </div>
+              ))}
+            </>}
+            <div style={{ marginTop:13 }}>
+              <div style={{ fontSize:10.5, fontWeight:700, color:t.text2, textTransform:"uppercase", letterSpacing:1.2, marginBottom:8 }}>Price Range</div>
+              <div className="fbw" style={{ fontSize:12, marginBottom:7 }}><span style={{color:t.text2}}>{fmt(fPrice[0])}</span><span style={{fontWeight:700,color:t.A}}>{fmt(fPrice[1])}</span></div>
+              <input type="range" min={0} max={15000} step={200} value={fPrice[1]} onChange={e=>setFPrice([fPrice[0],+e.target.value])} style={{ width:"100%", accentColor:t.A }}/>
+            </div>
+          </aside>
+        )}
+
+        <div style={{ flex:1 }}>
+          {viewMode==="grid" ? (
+            <PGrid t={t} products={products} setSelProd={setSelProd} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars}/>
+          ) : (
+            <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+              {products.map(p=>(
+                <div key={p.id} className="card lift" style={{ display:"flex", gap:15, padding:15, cursor:"pointer" }}>
+                  <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:115, height:115, objectFit:"cover", borderRadius:10, flexShrink:0 }} onClick={()=>setSelProd(p)}/>
+                  <div style={{ flex:1 }} onClick={()=>setSelProd(p)}>
+                    <div className="fr" style={{ gap:6, marginBottom:5 }}>
+                      <span className="tag">{p.sub}</span>
+                      {p.trending&&<span style={{ background:"#F59E0B18", color:"#F59E0B", borderRadius:8, padding:"2px 9px", fontSize:11, fontWeight:700 }}>🔥 Hot</span>}
+                    </div>
+                    <div style={{ fontWeight:700, fontSize:14.5, marginBottom:4 }}>{p.name}</div>
+                    <Stars rating={p.rating} showNum count={p.rCount} sz={12}/>
+                    <p style={{ fontSize:12.5, color:t.text2, marginTop:5, lineHeight:1.55 }}>{p.desc}</p>
+                    <div className="fr" style={{ gap:9, marginTop:8 }}>
+                      <span style={{ fontWeight:800, fontSize:15, color:t.A }}>{fmt(p.price)}</span>
+                      <span style={{ fontSize:12, color:t.text2, textDecoration:"line-through" }}>{fmt(p.mrp)}</span>
+                      <span style={{ background:`${t.A}18`, color:t.A, borderRadius:7, padding:"2px 8px", fontSize:11, fontWeight:700 }}>{p.disc}% OFF</span>
+                    </div>
+                  </div>
+                  <div style={{ display:"flex", flexDirection:"column", gap:9, flexShrink:0 }}>
+                    <button onClick={()=>toggleWish(p.id)} style={{ background:"none", border:"none", cursor:"pointer" }}><IC n={wish.includes(p.id)?"heartF":"heart"} s={21} c={wish.includes(p.id)?t.A:t.text2}/></button>
+                    <button className="btn bp bsm" onClick={()=>setSelProd(p)}>Add to Cart</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {products.length===0 && (
+            <div style={{ textAlign:"center", padding:"80px 0", color:t.text2 }}>
+              <div style={{ fontSize:50, marginBottom:12 }}>🔍</div>
+              <div style={{ fontSize:18, fontWeight:700, color:t.text, marginBottom:8 }}>No products found</div>
+              <button className="btn bp" onClick={()=>{setFCat("all");setFSub("all");setFPrice([0,15000]);}}>Clear Filters</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── PRODUCT MODAL ────────────────────────────────────────────────────────────
+function ProductModal({ t, prod:p, reviews, addReview, onClose, addToCart, wish, toggleWish, fmt, Stars, selSize, setSelSize, selColor, setSelColor, showToast, user, navTo }) {
+  const [qty, setQty] = useState(1);
+  const [tab, setTab] = useState("info");
+  const [newRev, setNewRev] = useState({ rating:5, text:"" });
+  const avg = reviews.length ? (reviews.reduce((s,r)=>s+r.rating,0)/reviews.length).toFixed(1) : p.rating;
+
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.72)", zIndex:2000, display:"flex", alignItems:"center", justifyContent:"center", padding:16, backdropFilter:"blur(10px)" }} onClick={onClose}>
+      <div className="card afu" style={{ maxWidth:860, width:"100%", maxHeight:"92vh", overflowY:"auto", borderRadius:22 }} onClick={e=>e.stopPropagation()}>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr" }}>
+          {/* Image */}
+          <div style={{ padding:22, borderRight:`1px solid ${t.border}` }}>
+            <div style={{ borderRadius:14, overflow:"hidden", marginBottom:11 }}>
+              <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:"100%", height:350, objectFit:"cover", display:"block" }}/>
+            </div>
+            <div className="fr" style={{ gap:9 }}>
+              {[p.img,p.img,p.img].map((img,i)=>(
+                <div key={i} style={{ width:70, height:70, borderRadius:9, overflow:"hidden", border:`2.5px solid ${i===0?t.A:t.border}`, cursor:"pointer" }}>
+                  <img src={img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:"100%", height:"100%", objectFit:"cover" }}/>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Info */}
+          <div style={{ padding:24 }}>
+            <div className="fbw" style={{ marginBottom:10 }}>
+              <div className="fr" style={{ gap:7 }}><span className="tag">{p.sub}</span><span className="tag" style={{textTransform:"capitalize"}}>{p.cat}</span></div>
+              <button onClick={onClose} style={{ background:"none", border:"none", cursor:"pointer" }}><IC n="x" s={19} c={t.text2}/></button>
+            </div>
+            <h2 className="pf" style={{ fontSize:21, fontWeight:800, lineHeight:1.2, marginBottom:8 }}>{p.name}</h2>
+            <div className="fr" style={{ gap:10, marginBottom:13 }}>
+              <Stars rating={Number(avg)} showNum count={`${avg} · ${reviews.length} reviews`} sz={13}/>
+              <span style={{ fontSize:12, color:p.stock>5?t.ok:p.stock>0?t.warn:t.err, fontWeight:600 }}>
+                {p.stock>5?`✓ In Stock (${p.stock})`:p.stock>0?`⚠ Only ${p.stock} left!`:"✗ Out of Stock"}
+              </span>
+            </div>
+            <div className="fr" style={{ gap:11, alignItems:"baseline", marginBottom:14 }}>
+              <span style={{ fontSize:24, fontWeight:900, color:t.A }}>{fmt(p.price)}</span>
+              <span style={{ fontSize:14, color:t.text2, textDecoration:"line-through" }}>{fmt(p.mrp)}</span>
+              <span style={{ background:`${t.A}18`, color:t.A, borderRadius:8, padding:"3px 9px", fontSize:12, fontWeight:700 }}>Save {fmt(p.mrp-p.price)}</span>
+            </div>
+            <p style={{ fontSize:13, color:t.text2, lineHeight:1.7, marginBottom:14, paddingBottom:14, borderBottom:`1px solid ${t.border}` }}>{p.desc}</p>
+
+            {/* Colors */}
+            <div style={{ marginBottom:14 }}>
+              <div style={{ fontSize:13, fontWeight:700, marginBottom:8 }}>Color</div>
+              <div className="fr" style={{ gap:8 }}>
+                {p.colors.map(c=><div key={c} onClick={()=>setSelColor(c)} title={c} style={{ width:28, height:28, borderRadius:"50%", background:c, border:`3px solid ${selColor===c?t.A:"rgba(128,128,128,.3)"}`, cursor:"pointer", outline:selColor===c?`2px solid ${t.A}`:"none", outlineOffset:2, transition:"all .15s" }}/>)}
+              </div>
+            </div>
+
+            {/* Sizes */}
+            <div style={{ marginBottom:16 }}>
+              <div className="fbw" style={{ marginBottom:8 }}>
+                <span style={{ fontSize:13, fontWeight:700 }}>Size {selSize&&<span style={{fontWeight:400,color:t.text2}}>— {selSize}</span>}</span>
+                <button onClick={()=>navTo("sizeguide")} style={{ fontSize:12, color:t.A, background:"none", border:"none", cursor:"pointer", textDecoration:"underline" }}>Size Guide</button>
+              </div>
+              <div className="fr" style={{ gap:7, flexWrap:"wrap" }}>
+                {p.sizes.map(sz=><div key={sz} onClick={()=>setSelSize(sz)} style={{ padding:"6px 14px", borderRadius:8, border:`1.5px solid ${selSize===sz?t.A:t.border}`, background:selSize===sz?t.A:"none", color:selSize===sz?"#fff":t.text, cursor:"pointer", fontSize:13, fontWeight:600, transition:"all .15s" }}>{sz}</div>)}
+              </div>
+            </div>
+
+            {/* Qty */}
+            <div className="fr" style={{ gap:12, marginBottom:16, alignItems:"center" }}>
+              <span style={{ fontSize:13, fontWeight:700 }}>Qty</span>
+              <div className="fr" style={{ border:`1.5px solid ${t.border}`, borderRadius:9, overflow:"hidden" }}>
+                <button onClick={()=>setQty(q=>Math.max(1,q-1))} style={{ background:t.bg3, border:"none", width:33, height:33, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}><IC n="minus" s={13} c={t.text}/></button>
+                <span style={{ width:40, textAlign:"center", fontSize:14, fontWeight:700, lineHeight:"33px" }}>{qty}</span>
+                <button onClick={()=>setQty(q=>Math.min(p.stock,q+1))} style={{ background:t.bg3, border:"none", width:33, height:33, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}><IC n="plus" s={13} c={t.text}/></button>
+              </div>
+            </div>
+
+            {/* CTAs */}
+            <div className="fr" style={{ gap:9, marginBottom:13 }}>
+              <button className="btn bp" style={{ flex:1 }} onClick={()=>{
+                if(!selSize){showToast("Please select a size","err");return;}
+                if(p.stock===0){showToast("Out of stock","err");return;}
+                for(let i=0;i<qty;i++) addToCart(p,selSize,selColor||p.colors[0]);
+              }} disabled={p.stock===0}>
+                <IC n="cart" s={15} c="#fff"/> {p.stock===0?"Out of Stock":"Add to Cart"}
+              </button>
+              <button onClick={()=>toggleWish(p.id)} className="btn bgh" style={{ padding:"11px 13px", borderColor:wish.includes(p.id)?t.A:t.border, background:wish.includes(p.id)?`${t.A}12`:"none" }}>
+                <IC n={wish.includes(p.id)?"heartF":"heart"} s={18} c={wish.includes(p.id)?t.A:t.text2}/>
+              </button>
+            </div>
+            <div className="fr" style={{ gap:14, flexWrap:"wrap", paddingTop:13, borderTop:`1px solid ${t.border}` }}>
+              {[["truck","Free delivery"],["repeat","7-day returns"],["shield","Secure checkout"]].map(([n,l])=>(
+                <div key={n} className="fr" style={{ gap:5, fontSize:11.5, color:t.text2 }}><IC n={n} s={13} c={t.text2}/>{l}</div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div style={{ borderTop:`1px solid ${t.border}` }}>
+          <div className="fr" style={{ padding:"0 24px", borderBottom:`1px solid ${t.border}` }}>
+            {["info","reviews"].map(tb=>(
+              <button key={tb} onClick={()=>setTab(tb)} style={{ background:"none", border:"none", padding:"14px 17px", fontWeight:600, fontSize:13.5, cursor:"pointer", color:tab===tb?t.A:t.text2, borderBottom:tab===tb?`2px solid ${t.A}`:"2px solid transparent", fontFamily:"inherit" }}>
+                {tb==="reviews"?`Reviews (${reviews.length})`:"Product Details"}
+              </button>
+            ))}
+          </div>
+          <div style={{ padding:24 }}>
+            {tab==="info" && (
+              <div className="afi g2">
+                <div>
+                  <div style={{ fontWeight:700, fontSize:13.5, marginBottom:11 }}>Product Info</div>
+                  {[["Category",p.sub],["Gender",p.cat==="men"?"Men":"Women"],["Sizes",p.sizes.join(", ")],["Colors",`${p.colors.length} available`],["Stock",`${p.stock} units`],["Rating",`${p.rating} ⭐`]].map(([k,v])=>(
+                    <div key={k} className="fbw" style={{ padding:"7px 0", borderBottom:`1px solid ${t.border}`, fontSize:13 }}>
+                      <span style={{color:t.text2}}>{k}</span><span style={{fontWeight:600}}>{v}</span>
+                    </div>
+                  ))}
+                </div>
+                <div>
+                  <div style={{ fontWeight:700, fontSize:13.5, marginBottom:11 }}>Care Instructions</div>
+                  {["🌊 Machine wash cold (30°C)","🚫 Do not bleach","🌡 Tumble dry low","🔥 Iron on medium","✅ Dry-clean safe"].map(c=><div key={c} style={{fontSize:13,color:t.text2,lineHeight:2}}>{c}</div>)}
+                </div>
+              </div>
+            )}
+            {tab==="reviews" && (
+              <div className="afi">
+                {reviews.length===0 && <div style={{textAlign:"center",padding:"24px 0",color:t.text2,fontSize:15}}>No reviews yet. Be the first! ⭐</div>}
+                <div style={{ display:"flex", flexDirection:"column", gap:11, marginBottom:20 }}>
+                  {reviews.map((r,i)=>(
+                    <div key={i} style={{ background:t.bg3, borderRadius:12, padding:14 }}>
+                      <div className="fbw" style={{ marginBottom:5 }}>
+                        <div className="fr" style={{ gap:9 }}>
+                          <div style={{ width:32, height:32, borderRadius:"50%", background:t.AG, display:"flex", alignItems:"center", justifyContent:"center", fontWeight:700, color:"#fff", fontSize:13 }}>{r.av}</div>
+                          <div><div style={{fontWeight:700,fontSize:13}}>{r.user}</div><div style={{fontSize:11,color:t.text2}}>{r.date}</div></div>
+                        </div>
+                        <Stars rating={r.rating} sz={12}/>
+                      </div>
+                      <p style={{fontSize:13,lineHeight:1.6}}>{r.text}</p>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ background:t.bg3, borderRadius:13, padding:17 }}>
+                  <div style={{ fontWeight:700, fontSize:14, marginBottom:12 }}>Write a Review</div>
+                  {!user ? (
+                    <div style={{fontSize:13,color:t.text2}}>Please <span style={{color:t.A,cursor:"pointer",fontWeight:600}} onClick={()=>{navTo("login");onClose();}}>sign in</span> to leave a review.</div>
+                  ) : (
+                    <>
+                      <div style={{marginBottom:10}}>
+                        <div style={{fontSize:13,fontWeight:600,marginBottom:6}}>Your Rating</div>
+                        <div className="fr" style={{gap:4}}>
+                          {[1,2,3,4,5].map(s=><span key={s} style={{cursor:"pointer",fontSize:22}} onClick={()=>setNewRev(r=>({...r,rating:s}))}>{s<=newRev.rating?"⭐":"☆"}</span>)}
+                        </div>
+                      </div>
+                      <textarea value={newRev.text} onChange={e=>setNewRev(r=>({...r,text:e.target.value}))} placeholder="Share your experience..." className="inp" style={{minHeight:76,resize:"vertical",marginBottom:10}}/>
+                      <button className="btn bp bsm" onClick={()=>{
+                        if(!newRev.text.trim()){showToast("Please write something","err");return;}
+                        addReview(p.id,{user:user.name,rating:newRev.rating,text:newRev.text,date:new Date().toISOString().split("T")[0],av:user.name[0].toUpperCase()});
+                        setNewRev({rating:5,text:""});
+                      }}>Submit Review</button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── CART DRAWER ──────────────────────────────────────────────────────────────
+function CartDrawer({ t, cart, cartTotal, removeFromCart, updateQty, fmt, onClose, navTo, user, showToast }) {
+  const ship = cartTotal>=2000?0:150;
+  return (
+    <div style={{ position:"fixed", inset:0, zIndex:1500, display:"flex" }}>
+      <div style={{ flex:1, background:"rgba(0,0,0,.55)" }} onClick={onClose}/>
+      <div className="asr" style={{ width:400, background:t.bg2, borderLeft:`1px solid ${t.border}`, display:"flex", flexDirection:"column", height:"100%", maxWidth:"94vw" }}>
+        <div className="fbw" style={{ padding:"18px 21px", borderBottom:`1px solid ${t.border}` }}>
+          <div>
+            <div style={{ fontWeight:800, fontSize:17, fontFamily:"Playfair Display,serif" }}>Shopping Cart</div>
+            <div style={{ fontSize:12, color:t.text2, marginTop:2 }}>{cart.length} item{cart.length!==1?"s":""}</div>
+          </div>
+          <button onClick={onClose} style={{ background:t.bg3, border:"none", borderRadius:"50%", width:31, height:31, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}><IC n="x" s={15} c={t.text}/></button>
+        </div>
+
+        <div style={{ flex:1, overflowY:"auto", padding:"11px 21px" }}>
+          {cart.length===0 ? (
+            <div style={{ textAlign:"center", padding:"62px 0", color:t.text2 }}>
+              <div style={{ fontSize:50, marginBottom:12 }}>🛒</div>
+              <div style={{ fontSize:16, fontWeight:700, color:t.text, marginBottom:7 }}>Cart is empty</div>
+              <button className="btn bp bsm" onClick={onClose}>Continue Shopping</button>
+            </div>
+          ) : cart.map(item=>(
+            <div key={item.key} style={{ display:"flex", gap:13, padding:"12px 0", borderBottom:`1px solid ${t.border}` }}>
+              <img src={item.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:70, height:70, objectFit:"cover", borderRadius:10, flexShrink:0 }}/>
+              <div style={{ flex:1, minWidth:0 }}>
+                <div style={{ fontWeight:700, fontSize:13, marginBottom:3, lineHeight:1.3 }}>{item.name}</div>
+                <div style={{ fontSize:11.5, color:t.text2, marginBottom:4 }}>Size: <strong>{item.size}</strong>{item.color&&<> · <span style={{display:"inline-block",width:11,height:11,borderRadius:"50%",background:item.color,verticalAlign:"middle",border:`1px solid ${t.border}`}}/></>}</div>
+                <div style={{ fontWeight:800, color:t.A, fontSize:13.5, marginBottom:7 }}>{fmt(item.price)}</div>
+                <div className="fr" style={{ gap:8 }}>
+                  <div className="fr" style={{ border:`1.5px solid ${t.border}`, borderRadius:7, overflow:"hidden" }}>
+                    <button onClick={()=>updateQty(item.key,-1)} style={{ background:t.bg3, border:"none", width:26, height:26, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}><IC n="minus" s={11} c={t.text}/></button>
+                    <span style={{ width:30, textAlign:"center", fontSize:13, fontWeight:700, lineHeight:"26px" }}>{item.qty}</span>
+                    <button onClick={()=>updateQty(item.key,1)} style={{ background:t.bg3, border:"none", width:26, height:26, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}><IC n="plus" s={11} c={t.text}/></button>
+                  </div>
+                  <button onClick={()=>removeFromCart(item.key)} style={{ background:`${t.err}14`, border:"none", borderRadius:7, width:26, height:26, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}><IC n="trash" s={12} c={t.err}/></button>
+                </div>
+              </div>
+              <div style={{ fontSize:13.5, fontWeight:800, flexShrink:0 }}>{fmt(item.price*item.qty)}</div>
+            </div>
+          ))}
+        </div>
+
+        {cart.length>0 && (
+          <div style={{ padding:"14px 21px", borderTop:`1px solid ${t.border}` }}>
+            <div style={{ background:`${t.A}10`, border:`1px dashed ${t.A}44`, borderRadius:9, padding:"8px 12px", marginBottom:12, fontSize:12, color:t.A, fontWeight:600 }}>
+              🎁 Code <strong>STYLE20</strong> = 20% off at checkout!
+            </div>
+            <div className="fbw" style={{ marginBottom:5 }}><span style={{fontSize:13.5,color:t.text2}}>Subtotal</span><span style={{fontWeight:700,fontSize:15}}>{fmt(cartTotal)}</span></div>
+            <div className="fbw" style={{ marginBottom:13, fontSize:13, color:t.ok }}><span>Shipping</span><span>{ship===0?"FREE 🎉":fmt(ship)}</span></div>
+            <button className="btn bp" style={{ width:"100%", padding:"13px 0", fontSize:15 }} onClick={()=>{
+              if(!user){showToast("Please login to checkout","err");onClose();navTo("login");return;}
+              navTo("checkout"); onClose();
+            }}>Checkout — {fmt(cartTotal+ship)} →</button>
+            <button className="btn bgh" style={{ width:"100%", marginTop:8, padding:"10px 0", fontSize:13.5 }} onClick={onClose}>Continue Shopping</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── AUTH PAGE ────────────────────────────────────────────────────────────────
+function AuthPage({ t, mode, setUser, navTo, showToast, setAdmin }) {
+  const [f, setF] = useState({ name:"", email:"", pass:"", confirm:"", phone:"" });
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handle = () => {
+    if (mode==="register") {
+      if (!f.name||!f.email||!f.pass) { showToast("Fill all required fields","err"); return; }
+      if (f.pass.length<6) { showToast("Password must be at least 6 characters","err"); return; }
+      if (f.pass!==f.confirm) { showToast("Passwords don't match","err"); return; }
+    } else {
+      if (!f.email||!f.pass) { showToast("Fill all fields","err"); return; }
+    }
+    setLoading(true);
+    setTimeout(() => {
+      const name = mode==="register" ? f.name : f.email.split("@")[0].replace(/[._]/g," ").replace(/\b\w/g,c=>c.toUpperCase());
+      setUser({ name, email:f.email, phone:f.phone||"" });
+      showToast(mode==="register"?`🎉 Welcome, ${name}!`:"👋 Welcome back!");
+      navTo("home");
+      setLoading(false);
+    }, 800);
+  };
+
+  return (
+    <div style={{ minHeight:"80vh", display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
+      <div className="card afu" style={{ padding:"36px 32px", width:"100%", maxWidth:415 }}>
+        <div style={{ textAlign:"center", marginBottom:24 }}>
+          <div style={{ width:48, height:48, background:t.AG, borderRadius:13, display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 11px", fontFamily:"Playfair Display,serif", fontWeight:900, color:"#fff", fontSize:22 }}>S</div>
+          <h2 className="pf" style={{ fontSize:24, fontWeight:800 }}>{mode==="login"?"Welcome Back":"Join StyleHub Nepal"}</h2>
+          <p style={{ fontSize:13, color:t.text2, marginTop:4 }}>{mode==="login"?"Sign in to continue":"Create account & get 15% off"}</p>
+        </div>
+        <div style={{ display:"flex", flexDirection:"column", gap:11 }}>
+          {mode==="register"&&<input placeholder="Full Name *" value={f.name} onChange={e=>setF({...f,name:e.target.value})} className="inp"/>}
+          <input type="email" placeholder="Email Address *" value={f.email} onChange={e=>setF({...f,email:e.target.value})} className="inp"/>
+          {mode==="register"&&<input type="tel" placeholder="Phone Number" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} className="inp"/>}
+          <div style={{ position:"relative" }}>
+            <input type={showPass?"text":"password"} placeholder="Password *" value={f.pass} onChange={e=>setF({...f,pass:e.target.value})} className="inp" onKeyDown={e=>e.key==="Enter"&&handle()} style={{ paddingRight:42 }}/>
+            <button onClick={()=>setShowPass(s=>!s)} style={{ position:"absolute", right:12, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", cursor:"pointer" }}><IC n={showPass?"eyeOff":"eye"} s={16} c={t.text2}/></button>
+          </div>
+          {mode==="register"&&<input type="password" placeholder="Confirm Password *" value={f.confirm} onChange={e=>setF({...f,confirm:e.target.value})} className="inp"/>}
+          {mode==="login"&&<div style={{textAlign:"right"}}><span style={{fontSize:12,color:t.A,cursor:"pointer"}}>Forgot password?</span></div>}
+          <button className="btn bp" style={{ padding:"13px", fontSize:15, marginTop:2 }} onClick={handle} disabled={loading}>
+            {loading?"Please wait...":mode==="login"?"Sign In →":"Create Account →"}
+          </button>
+          <div style={{ position:"relative", textAlign:"center", margin:"4px 0" }}>
+            <div style={{ position:"absolute", top:"50%", left:0, right:0, height:1, background:t.border }}/>
+            <span style={{ position:"relative", background:t.card, padding:"0 10px", fontSize:12, color:t.text2 }}>or continue with</span>
+          </div>
+          <div className="fr" style={{ gap:8 }}>
+            {[["G","Google","#DB4437"],["F","Facebook","#1877F2"]].map(([ltr,name,clr])=>(
+              <button key={name} onClick={()=>{setUser({name:`${name} User`,email:`user@${name.toLowerCase()}.com`});showToast(`Signed in with ${name}!`);navTo("home");}} style={{ flex:1, background:t.bg3, border:`1.5px solid ${t.border}`, borderRadius:9, padding:"10px 0", cursor:"pointer", fontWeight:700, fontSize:13.5, color:t.text, fontFamily:"inherit", display:"flex", alignItems:"center", justifyContent:"center", gap:6 }} onMouseEnter={e=>e.currentTarget.style.borderColor=clr} onMouseLeave={e=>e.currentTarget.style.borderColor=t.border}>
+                <span style={{color:clr,fontWeight:800}}>{ltr}</span>{name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p style={{ textAlign:"center", marginTop:18, fontSize:13, color:t.text2 }}>
+          {mode==="login"?"New here? ":"Already have an account? "}
+          <span style={{ color:t.A, cursor:"pointer", fontWeight:700 }} onClick={()=>navTo(mode==="login"?"register":"login")}>
+            {mode==="login"?"Create Account":"Sign In"}
+          </span>
+        </p>
+        <p style={{ textAlign:"center", marginTop:10, fontSize:11, color:t.text2 }}>
+          Admin? <span style={{ color:t.A2, cursor:"pointer", fontWeight:600 }} onClick={()=>setAdmin({name:"Admin",email:"admin@stylehub.np"})}>Enter Admin Panel →</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ─── CHECKOUT ─────────────────────────────────────────────────────────────────
+function CheckoutPage({ t, cart, cartTotal, fmt, coForm, setCoForm, coStep, setCoStep, placeOrder, showToast, COUPONS, user }) {
+  const ship = cartTotal>=2000?0:150;
+  const discAmt = Math.round(cartTotal*coForm.disc/100);
+  const final = cartTotal+ship-discAmt;
+
+  const applyCoupon = () => {
+    const pct = COUPONS[coForm.coupon.toUpperCase()];
+    if (pct) { setCoForm(f=>({...f,disc:pct})); showToast(`🎉 ${pct}% discount applied!`); }
+    else showToast("Invalid coupon code","err");
+  };
+
+  return (
+    <div style={{ padding:"32px 5vw 60px", maxWidth:960, margin:"0 auto" }}>
+      <h1 className="pf" style={{ fontSize:26, fontWeight:800, marginBottom:26 }}>Checkout</h1>
+      {/* Steps */}
+      <div style={{ display:"flex", marginBottom:30, position:"relative" }}>
+        <div style={{ position:"absolute", top:15, left:"5%", right:"5%", height:2, background:t.border, zIndex:0 }}/>
+        <div style={{ position:"absolute", top:15, left:"5%", height:2, background:t.A, zIndex:1, width:`${Math.min((coStep-1)*50,100)}%`, transition:"width .4s" }}/>
+        {["Shipping","Payment","Review"].map((lbl,i)=>(
+          <div key={lbl} style={{ flex:1, textAlign:"center", position:"relative", zIndex:2 }}>
+            <div style={{ width:32, height:32, borderRadius:"50%", background:coStep>i?t.A:coStep===i+1?t.A2:t.bg3, border:`2.5px solid ${coStep>=i+1?t.A:t.border}`, display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 7px", fontSize:12, fontWeight:700, color:coStep>=i+1?"#fff":t.text2, transition:"all .3s" }}>
+              {coStep>i?<IC n="check" s={13} c="#fff"/>:i+1}
+            </div>
+            <div style={{ fontSize:12, fontWeight:600, color:coStep===i+1?t.A:t.text2 }}>{lbl}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 300px", gap:20 }}>
+        <div className="card" style={{ padding:24 }}>
+          {coStep===1 && (
+            <div className="afi">
+              <div style={{ fontWeight:800, fontSize:15, marginBottom:17 }}>📍 Delivery Information</div>
+              {user&&<div style={{ background:`${t.ok}14`, border:`1px solid ${t.ok}33`, borderRadius:9, padding:"9px 13px", marginBottom:13, fontSize:13, color:t.ok }}>✓ Delivering to <strong>{user.name}</strong></div>}
+              <div className="g2" style={{ marginBottom:12 }}>
+                <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Full Name *</label><input value={coForm.name} onChange={e=>setCoForm({...coForm,name:e.target.value})} placeholder="Your name" className="inp"/></div>
+                <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Email *</label><input type="email" value={coForm.email} onChange={e=>setCoForm({...coForm,email:e.target.value})} placeholder="Email" className="inp"/></div>
+                <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Phone *</label><input value={coForm.phone} onChange={e=>setCoForm({...coForm,phone:e.target.value})} placeholder="+977-9841-XXXXXX" className="inp"/></div>
+                <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>City *</label>
+                  <select value={coForm.city} onChange={e=>setCoForm({...coForm,city:e.target.value})} className="inp">
+                    {["Kathmandu","Pokhara","Lalitpur","Bhaktapur","Birgunj","Biratnagar","Dharan","Butwal","Hetauda","Janakpur"].map(c=><option key={c}>{c}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div style={{marginBottom:18}}><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Street Address *</label><input value={coForm.addr} onChange={e=>setCoForm({...coForm,addr:e.target.value})} placeholder="Ward, street, landmark..." className="inp"/></div>
+              <button className="btn bp blg" style={{width:"100%"}} onClick={()=>{
+                if(!coForm.name||!coForm.email||!coForm.phone||!coForm.addr){showToast("Fill all required fields","err");return;}
+                setCoStep(2);
+              }}>Continue to Payment →</button>
+            </div>
+          )}
+
+          {coStep===2 && (
+            <div className="afi">
+              <div style={{ fontWeight:800, fontSize:15, marginBottom:17 }}>💳 Payment Method</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:9, marginBottom:18 }}>
+                {[
+                  {id:"COD",       lbl:"Cash on Delivery",  icon:"💵", sub:"Pay when order arrives",        clr:"#10B981"},
+                  {id:"eSewa",     lbl:"eSewa",             icon:"🟢", sub:"Nepal's most trusted wallet",   clr:"#60C756"},
+                  {id:"Khalti",    lbl:"Khalti",            icon:"🟣", sub:"Fast & secure payment",         clr:"#5C2D91"},
+                  {id:"FonePay",   lbl:"FonePay",           icon:"📱", sub:"Scan QR via banking app",       clr:"#F26522"},
+                  {id:"ConnectIPS",lbl:"Connect IPS",       icon:"🏦", sub:"Direct bank transfer",          clr:"#003087"},
+                ].map(pm=>(
+                  <div key={pm.id} onClick={()=>setCoForm({...coForm,pay:pm.id})} style={{ border:`2px solid ${coForm.pay===pm.id?pm.clr:t.border}`, borderRadius:12, padding:"12px 15px", cursor:"pointer", display:"flex", alignItems:"center", gap:12, background:coForm.pay===pm.id?`${pm.clr}0e`:"none", transition:"all .15s" }}>
+                    <span style={{fontSize:22,flexShrink:0}}>{pm.icon}</span>
+                    <div style={{flex:1}}><div style={{fontWeight:700,fontSize:13.5}}>{pm.lbl}</div><div style={{fontSize:12,color:t.text2}}>{pm.sub}</div></div>
+                    <div style={{ width:18, height:18, borderRadius:"50%", border:`2px solid ${coForm.pay===pm.id?pm.clr:t.border}`, background:coForm.pay===pm.id?pm.clr:"none", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+                      {coForm.pay===pm.id&&<IC n="check" s={10} c="#fff"/>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div style={{marginBottom:18}}>
+                <div style={{fontSize:13,fontWeight:700,marginBottom:8,display:"flex",alignItems:"center",gap:7}}><IC n="pct" s={13} c={t.A}/>Have a Coupon?</div>
+                <div className="fr" style={{gap:9}}>
+                  <input placeholder="e.g. STYLE20, NEPAL10, SALE30" value={coForm.coupon} onChange={e=>setCoForm({...coForm,coupon:e.target.value})} className="inp" style={{flex:1}} onKeyDown={e=>e.key==="Enter"&&applyCoupon()}/>
+                  <button className="btn bo bsm" style={{flexShrink:0}} onClick={applyCoupon}>Apply</button>
+                </div>
+                {coForm.disc>0&&<div style={{marginTop:6,fontSize:12,color:t.ok,fontWeight:600}}>✓ {coForm.disc}% discount applied!</div>}
+              </div>
+              <div className="fr" style={{gap:9}}>
+                <button className="btn bgh" style={{flex:1}} onClick={()=>setCoStep(1)}>← Back</button>
+                <button className="btn bp blg" style={{flex:2}} onClick={()=>setCoStep(3)}>Review Order →</button>
+              </div>
+            </div>
+          )}
+
+          {coStep===3 && (
+            <div className="afi">
+              <div style={{fontWeight:800,fontSize:15,marginBottom:15}}>📋 Review Your Order</div>
+              <div style={{background:t.bg3,borderRadius:11,padding:13,marginBottom:13}}>
+                <div style={{fontWeight:700,fontSize:11.5,color:t.text2,marginBottom:7,textTransform:"uppercase",letterSpacing:.8}}>Shipping To</div>
+                <div style={{fontWeight:700,fontSize:14}}>{coForm.name}</div>
+                <div style={{fontSize:13,color:t.text2,marginTop:2}}>{coForm.addr}, {coForm.city}</div>
+                <div style={{fontSize:13,color:t.text2}}>{coForm.phone} · {coForm.email}</div>
+              </div>
+              <div style={{marginBottom:13}}>
+                {cart.map((item,i)=>(
+                  <div key={i} className="fbw" style={{padding:"8px 0",borderBottom:`1px solid ${t.border}`,fontSize:13,gap:8}}>
+                    <div className="fr" style={{gap:9,flex:1,minWidth:0}}>
+                      <img src={item.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{width:40,height:40,objectFit:"cover",borderRadius:7,flexShrink:0}}/>
+                      <div><div style={{fontWeight:600,lineHeight:1.3}}>{item.name}</div><div style={{fontSize:11,color:t.text2}}>Size: {item.size} · Qty: {item.qty}</div></div>
+                    </div>
+                    <span style={{fontWeight:800,color:t.A,flexShrink:0}}>{fmt(item.price*item.qty)}</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{background:t.bg3,borderRadius:11,padding:12,marginBottom:17}}>
+                <div className="fbw" style={{fontSize:13}}><span style={{color:t.text2}}>Payment</span><strong>{coForm.pay}</strong></div>
+                {coForm.disc>0&&<div className="fbw" style={{fontSize:13,marginTop:5,color:t.ok}}><span>Discount ({coForm.disc}%)</span><span>-{fmt(discAmt)}</span></div>}
+              </div>
+              <div className="fr" style={{gap:9}}>
+                <button className="btn bgh" style={{flex:1}} onClick={()=>setCoStep(2)}>← Back</button>
+                <button className="btn bp blg" style={{flex:2,fontSize:15}} onClick={placeOrder}>🎉 Place Order — {fmt(final)}</button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Summary sidebar */}
+        <div className="card" style={{ padding:20, alignSelf:"flex-start", position:"sticky", top:76 }}>
+          <div style={{fontWeight:800,fontSize:14.5,marginBottom:14}}>Order Summary</div>
+          <div style={{maxHeight:240,overflowY:"auto",marginBottom:12}}>
+            {cart.map((item,i)=>(
+              <div key={i} className="fbw" style={{fontSize:12,marginBottom:9,gap:8}}>
+                <div className="fr" style={{gap:7,flex:1,minWidth:0}}>
+                  <img src={item.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{width:34,height:34,objectFit:"cover",borderRadius:6,flexShrink:0}}/>
+                  <div style={{minWidth:0}}><div style={{fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.name}</div><div style={{color:t.text2}}>×{item.qty}</div></div>
+                </div>
+                <span style={{fontWeight:700,flexShrink:0}}>{fmt(item.price*item.qty)}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{borderTop:`1px solid ${t.border}`,paddingTop:12}}>
+            {[["Subtotal",fmt(cartTotal),null],["Shipping",ship===0?"FREE 🎉":fmt(ship),ship===0?t.ok:null],coForm.disc>0?[`Discount (${coForm.disc}%)`,`-${fmt(discAmt)}`,t.ok]:null].filter(Boolean).map(([k,v,c])=>(
+              <div key={k} className="fbw" style={{fontSize:13,marginBottom:6}}><span style={{color:t.text2}}>{k}</span><span style={{fontWeight:600,color:c||t.text}}>{v}</span></div>
+            ))}
+            <div className="fbw" style={{marginTop:9,paddingTop:9,borderTop:`2px solid ${t.border}`}}>
+              <span style={{fontWeight:800,fontSize:15}}>Total</span>
+              <span style={{fontWeight:900,fontSize:18,color:t.A}}>{fmt(final)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── ORDERS PAGE ──────────────────────────────────────────────────────────────
+function OrdersPage({ t, orders, fmt }) {
+  const [open, setOpen] = useState(null);
+  const SC = { Pending:{c:"#F59E0B",e:"⏳"}, Shipped:{c:"#3B82F6",e:"🚚"}, Delivered:{c:"#10B981",e:"✅"}, Cancelled:{c:"#EF4444",e:"❌"} };
+  return (
+    <div style={{ padding:"36px 5vw", maxWidth:760, margin:"0 auto" }}>
+      <h1 className="pf" style={{ fontSize:26, fontWeight:800, marginBottom:7 }}>My Orders</h1>
+      <p style={{ fontSize:13, color:t.text2, marginBottom:24 }}>{orders.length} order{orders.length!==1?"s":""} total</p>
+      {orders.length===0 ? (
+        <div style={{textAlign:"center",padding:80,color:t.text2}}>
+          <div style={{fontSize:50,marginBottom:12}}>📦</div>
+          <div style={{fontSize:17,fontWeight:700,color:t.text}}>No orders yet</div>
+        </div>
+      ) : [...orders].reverse().map(o=>{
+        const sc = SC[o.status]||SC.Pending;
+        const isOpen = open===o.id;
+        return (
+          <div key={o.id} className="card afu" style={{ marginBottom:12, overflow:"hidden" }}>
+            <div className="fbw" style={{ padding:"17px 20px", cursor:"pointer" }} onClick={()=>setOpen(isOpen?null:o.id)}>
+              <div>
+                <div className="fr" style={{ gap:9, marginBottom:3 }}>
+                  <span style={{fontWeight:800,fontSize:14.5}}>{o.id}</span>
+                  <span style={{background:`${sc.c}18`,color:sc.c,borderRadius:20,padding:"3px 11px",fontSize:11,fontWeight:700}}>{sc.e} {o.status}</span>
+                </div>
+                <div style={{fontSize:12,color:t.text2}}>{o.date} · {o.items.length} item{o.items.length!==1?"s":""} · {o.payment}</div>
+              </div>
+              <div style={{textAlign:"right"}}>
+                <div style={{fontWeight:900,fontSize:17,color:t.A}}>{fmt(o.total)}</div>
+                <IC n={isOpen?"chD":"chR"} s={16} c={t.text2}/>
+              </div>
+            </div>
+            {isOpen && (
+              <div className="afi" style={{ borderTop:`1px solid ${t.border}`, padding:"15px 20px" }}>
+                <div style={{ display:"flex", gap:0, marginBottom:16 }}>
+                  {["Pending","Shipped","Delivered"].map((step,i)=>{
+                    const idx=["Pending","Shipped","Delivered"].indexOf(o.status);
+                    const done=i<=idx;
+                    return (
+                      <div key={step} style={{flex:1,position:"relative",textAlign:"center"}}>
+                        <div style={{width:26,height:26,borderRadius:"50%",background:done?t.A:t.bg3,border:`2px solid ${done?t.A:t.border}`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 5px",fontSize:11}}>
+                          {done?<IC n="check" s={12} c="#fff"/>:i+1}
+                        </div>
+                        <div style={{fontSize:11,color:done?t.A:t.text2,fontWeight:600}}>{step}</div>
+                        {i<2&&<div style={{position:"absolute",top:12,left:"55%",right:"-45%",height:2,background:i<idx?t.A:t.border,zIndex:-1}}/>}
+                      </div>
+                    );
+                  })}
+                </div>
+                {o.items.map((item,i)=>(
+                  <div key={i} className="fbw" style={{padding:"7px 0",borderBottom:`1px solid ${t.border}`,fontSize:13}}>
+                    <span style={{color:t.text2}}>{item.name} ×{item.qty}</span>
+                    <span style={{fontWeight:700}}>{fmt(item.price*item.qty)}</span>
+                  </div>
+                ))}
+                {o.addr&&<div style={{marginTop:9,fontSize:12,color:t.text2}}>📍 {o.addr}</div>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── WISHLIST ─────────────────────────────────────────────────────────────────
+function WishlistPage({ t, products, wish, toggleWish, setSelProd, fmt, Stars, navTo }) {
+  const items = products.filter(p=>wish.includes(p.id));
+  return (
+    <div style={{ padding:"36px 5vw" }}>
+      <div className="fbw" style={{ marginBottom:24 }}>
+        <div>
+          <h1 className="pf" style={{ fontSize:26, fontWeight:800 }}>My Wishlist</h1>
+          <p style={{ fontSize:13, color:t.text2, marginTop:3 }}>{items.length} saved item{items.length!==1?"s":""}</p>
+        </div>
+        {items.length>0&&<button className="btn bgh bsm" onClick={()=>items.forEach(i=>toggleWish(i.id))}>Clear All</button>}
+      </div>
+      {items.length===0 ? (
+        <div style={{textAlign:"center",padding:"76px 0",color:t.text2}}>
+          <div style={{fontSize:50,marginBottom:12}}>💝</div>
+          <div style={{fontSize:17,fontWeight:700,color:t.text,marginBottom:7}}>Wishlist is empty</div>
+          <button className="btn bp" onClick={()=>navTo("shop")}>Start Shopping</button>
+        </div>
+      ) : <PGrid t={t} products={items} setSelProd={setSelProd} wish={wish} toggleWish={toggleWish} fmt={fmt} Stars={Stars}/>}
+    </div>
+  );
+}
+
+// ─── PROFILE ──────────────────────────────────────────────────────────────────
+function ProfilePage({ t, user, setUser, showToast, orders, wish }) {
+  const [f, setF] = useState({ name:user?.name||"", email:user?.email||"", phone:user?.phone||"", city:"Kathmandu", bio:"" });
+  const [tab, setTab] = useState("profile");
+  return (
+    <div style={{ padding:"36px 5vw", maxWidth:660, margin:"0 auto" }}>
+      <h1 className="pf" style={{ fontSize:26, fontWeight:800, marginBottom:20 }}>My Account</h1>
+      <div className="card" style={{ padding:20, marginBottom:18, display:"flex", alignItems:"center", gap:16 }}>
+        <div style={{ width:66, height:66, borderRadius:"50%", background:t.AG, display:"flex", alignItems:"center", justifyContent:"center", fontSize:26, fontWeight:800, color:"#fff", flexShrink:0 }}>{user?.name?.[0]?.toUpperCase()||"U"}</div>
+        <div style={{ flex:1 }}>
+          <div style={{ fontWeight:800, fontSize:17 }}>{user?.name}</div>
+          <div style={{ fontSize:13, color:t.text2 }}>{user?.email}</div>
+          <div className="fr" style={{ gap:16, marginTop:8 }}>
+            {[["📦",orders.length,"Orders"],["❤️",wish.length,"Wishlist"],["⭐","4.8","Rating"]].map(([ic,v,l])=>(
+              <div key={l} style={{textAlign:"center"}}>
+                <div style={{fontWeight:800,fontSize:14}}>{ic} {v}</div>
+                <div style={{fontSize:11,color:t.text2}}>{l}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="fr" style={{ borderBottom:`1px solid ${t.border}`, marginBottom:18 }}>
+        {["profile","security"].map(tb=>(
+          <button key={tb} onClick={()=>setTab(tb)} style={{ background:"none", border:"none", padding:"11px 17px", fontWeight:600, fontSize:13.5, cursor:"pointer", color:tab===tb?t.A:t.text2, borderBottom:tab===tb?`2px solid ${t.A}`:"2px solid transparent", fontFamily:"inherit", textTransform:"capitalize" }}>
+            {tb==="security"?"Security & Password":"Profile Details"}
+          </button>
+        ))}
+      </div>
+      <div className="card" style={{ padding:24 }}>
+        {tab==="profile" && (
+          <div className="afi" style={{ display:"flex", flexDirection:"column", gap:12 }}>
+            <div className="g2">
+              <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Full Name</label><input value={f.name} onChange={e=>setF({...f,name:e.target.value})} className="inp"/></div>
+              <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Email</label><input type="email" value={f.email} onChange={e=>setF({...f,email:e.target.value})} className="inp"/></div>
+              <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Phone</label><input value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} className="inp" placeholder="+977-98XXXXXXXX"/></div>
+              <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>City</label>
+                <select value={f.city} onChange={e=>setF({...f,city:e.target.value})} className="inp">
+                  {["Kathmandu","Pokhara","Lalitpur","Bhaktapur","Birgunj"].map(c=><option key={c}>{c}</option>)}
+                </select>
+              </div>
+            </div>
+            <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Bio</label><textarea value={f.bio} onChange={e=>setF({...f,bio:e.target.value})} className="inp" placeholder="Tell us about yourself..." style={{minHeight:72,resize:"vertical"}}/></div>
+            <button className="btn bp" style={{ alignSelf:"flex-start", padding:"11px 24px" }} onClick={()=>{setUser(u=>({...u,name:f.name,email:f.email,phone:f.phone}));showToast("✓ Profile updated!");}}>Save Changes</button>
+          </div>
+        )}
+        {tab==="security" && (
+          <div className="afi" style={{ display:"flex", flexDirection:"column", gap:12 }}>
+            <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Current Password</label><input type="password" className="inp" placeholder="••••••••"/></div>
+            <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>New Password</label><input type="password" className="inp" placeholder="••••••••"/></div>
+            <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Confirm New Password</label><input type="password" className="inp" placeholder="••••••••"/></div>
+            <button className="btn bp" style={{ alignSelf:"flex-start", padding:"11px 24px" }} onClick={()=>showToast("✓ Password updated!")}>Update Password</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── SIZE GUIDE ───────────────────────────────────────────────────────────────
+function SizeGuide({ t, navTo }) {
+  const men = [["XS","82-86","66-70","88-92"],["S","86-90","70-74","92-96"],["M","90-95","74-78","96-100"],["L","95-100","78-83","100-105"],["XL","100-106","83-88","105-110"]];
+  const women = [["XS","78-82","60-64","84-88"],["S","82-86","64-68","88-92"],["M","86-90","68-72","92-96"],["L","90-95","72-77","96-101"],["XL","95-100","77-82","101-106"]];
+  return (
+    <div style={{ padding:"36px 5vw", maxWidth:760, margin:"0 auto" }}>
+      <button className="btn bgh bsm" style={{marginBottom:16}} onClick={()=>navTo("shop")}>← Back to Shop</button>
+      <h1 className="pf" style={{ fontSize:26, fontWeight:800, marginBottom:7 }}>Size Guide</h1>
+      <p style={{ fontSize:13, color:t.text2, marginBottom:24 }}>All measurements in centimeters (cm).</p>
+      {[{title:"Men's Size Chart",rows:men},{title:"Women's Size Chart",rows:women}].map(chart=>(
+        <div key={chart.title} className="card" style={{ padding:20, marginBottom:16 }}>
+          <div style={{ fontWeight:800, fontSize:15, marginBottom:13 }}>{chart.title}</div>
+          <div style={{ overflowX:"auto" }}>
+            <table style={{ width:"100%", borderCollapse:"collapse" }}>
+              <thead><tr style={{background:t.bg3}}>
+                {["Size","Chest (cm)","Waist (cm)","Hips (cm)"].map(h=><th key={h} style={{padding:"9px 14px",textAlign:"left",fontSize:11,fontWeight:700,color:t.text2,textTransform:"uppercase"}}>{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {chart.rows.map(([sz,...vs],i)=>(
+                  <tr key={sz} style={{borderBottom:`1px solid ${t.border}`,background:i%2===0?"none":`${t.bg3}66`}}>
+                    <td style={{padding:"9px 14px",fontWeight:800,color:t.A}}>{sz}</td>
+                    {vs.map((v,j)=><td key={j} style={{padding:"9px 14px",fontSize:13}}>{v}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── ADMIN PANEL ──────────────────────────────────────────────────────────────
+function AdminPanel({ t, CSS, dark, setDark, admin, setAdmin, products, setProducts, orders, setOrders, adminPage, setAdminPage, showToast, toast, fmt, Stars, ImageUpload }) {
+  const revenue = orders.reduce((s,o)=>s+o.total,0);
+  const pending = orders.filter(o=>o.status==="Pending").length;
+  const maxSale = Math.max(...MONTHLY.map(m=>m.v));
+
+  // Product form state
+  const emptyProd = { name:"", price:"", mrp:"", cat:"men", sub:"Shirts", img:"", sizes:[], stock:"10", disc:"0", desc:"", colors:["#000000"], featured:false, trending:false };
+  const [showForm, setShowForm] = useState(false);
+  const [editId, setEditId] = useState(null);
+  const [form, setForm] = useState(emptyProd);
+  const [colorInput, setColorInput] = useState("#000000");
+  const [sizeInput, setSizeInput] = useState("");
+  const [confirmDel, setConfirmDel] = useState(null);
+
+  const openAdd = () => { setForm(emptyProd); setEditId(null); setShowForm(true); };
+  const openEdit = (p) => {
+    setForm({ ...p, price:String(p.price), mrp:String(p.mrp), stock:String(p.stock), disc:String(p.disc) });
+    setEditId(p.id);
+    setShowForm(true);
+    setAdminPage("products");
+  };
+
+  const saveProduct = () => {
+    if (!form.name||!form.price) { showToast("Name and price are required","err"); return; }
+    if (!form.img) { showToast("Please add a product image","err"); return; }
+    if (form.sizes.length===0) { showToast("Add at least one size","err"); return; }
+    const prod = {
+      ...form,
+      id: editId || uid(),
+      price:+form.price, mrp:+form.mrp||+form.price,
+      stock:+form.stock||10, disc:+form.disc||0,
+      rating: editId ? form.rating : 0,
+      rCount: editId ? form.rCount : 0,
+    };
+    if (editId) {
+      setProducts(p=>p.map(x=>x.id===editId?prod:x));
+      showToast("✓ Product updated!");
+    } else {
+      setProducts(p=>[prod,...p]);
+      showToast("✓ Product added!");
+    }
+    setShowForm(false); setEditId(null); setForm(emptyProd);
+  };
+
+  const deleteProd = (id) => {
+    setProducts(p=>p.filter(x=>x.id!==id));
+    setConfirmDel(null);
+    showToast("Product deleted");
+  };
+
+  const addColor = () => {
+    if (!form.colors.includes(colorInput)) setForm(f=>({...f,colors:[...f.colors,colorInput]}));
+  };
+  const removeColor = c => setForm(f=>({...f,colors:f.colors.filter(x=>x!==c)}));
+
+  const addSize = () => {
+    const s = sizeInput.trim().toUpperCase();
+    if (s && !form.sizes.includes(s)) { setForm(f=>({...f,sizes:[...f.sizes,s]})); setSizeInput(""); }
+  };
+  const removeSize = s => setForm(f=>({...f,sizes:f.sizes.filter(x=>x!==s)}));
+
+  const PRESET_SIZES = {
+    Shirts:["XS","S","M","L","XL","XXL"], Pants:["28","30","32","34","36"],
+    Jackets:["S","M","L","XL"], Shoes:["36","37","38","39","40","41","42","43","44","45"],
+    Dresses:["XS","S","M","L","XL"], Tops:["XS","S","M","L","XL"],
+    Sarees:["Free Size"], Bags:["Free Size"],
+  };
+
+  const nav = [
+    {id:"dashboard",n:"home",   lbl:"Dashboard"},
+    {id:"products", n:"pkg",    lbl:"Products",   badge:products.length},
+    {id:"orders",   n:"truck",  lbl:"Orders",     badge:pending||null},
+    {id:"users",    n:"users",  lbl:"Users"},
+    {id:"analytics",n:"bar",    lbl:"Analytics"},
+    {id:"settings", n:"settings",lbl:"Settings"},
+  ];
+
+  return (
+    <div style={{ display:"flex", minHeight:"100vh", background:t.bg, color:t.text }}>
+      <style>{CSS}</style>
+      {toast && <div style={{ position:"fixed", bottom:22, left:"50%", transform:"translateX(-50%)", background:t.A2, color:"#fff", padding:"12px 20px", borderRadius:11, zIndex:9999, fontWeight:600, fontSize:13.5, animation:"fU .28s ease", whiteSpace:"nowrap", boxShadow:"0 8px 28px rgba(0,0,0,.32)" }}>{toast.msg}</div>}
+
+      {/* Confirm Delete Modal */}
+      {confirmDel && (
+        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.65)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center" }}>
+          <div className="card" style={{ padding:28, maxWidth:380, width:"90%", textAlign:"center" }}>
+            <div style={{ fontSize:42, marginBottom:13 }}>🗑️</div>
+            <div style={{ fontWeight:800, fontSize:17, marginBottom:8 }}>Delete Product?</div>
+            <div style={{ fontSize:13, color:t.text2, marginBottom:20 }}>This action cannot be undone. The product will be permanently removed.</div>
+            <div className="fr" style={{ gap:10, justifyContent:"center" }}>
+              <button className="btn bgh" onClick={()=>setConfirmDel(null)}>Cancel</button>
+              <button className="btn bp" style={{ background:t.err, boxShadow:`0 4px 16px ${t.err}44` }} onClick={()=>deleteProd(confirmDel)}>Yes, Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sidebar */}
+      <aside style={{ width:238, background:t.bg2, borderRight:`1px solid ${t.border}`, display:"flex", flexDirection:"column", position:"fixed", height:"100vh", zIndex:100, overflowY:"auto" }}>
+        <div style={{ padding:"18px 16px 15px", borderBottom:`1px solid ${t.border}` }}>
+          <div className="fr" style={{ gap:9 }}>
+            <div style={{ width:34, height:34, background:t.AG, borderRadius:10, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"Playfair Display,serif", fontWeight:900, color:"#fff", fontSize:18 }}>S</div>
+            <div>
+              <div style={{ fontFamily:"Playfair Display,serif", fontWeight:800, fontSize:14 }}>StyleHub <span style={{color:t.A}}>Admin</span></div>
+              <div style={{ fontSize:9.5, color:t.text2, letterSpacing:1 }}>MANAGEMENT PANEL</div>
+            </div>
+          </div>
+          <div style={{ marginTop:11, background:t.bg3, borderRadius:9, padding:"9px 11px" }}>
+            <div style={{ fontWeight:600, fontSize:12 }}>{admin.name}</div>
+            <div style={{ fontSize:11, color:t.text2 }}>{admin.email}</div>
+          </div>
+        </div>
+        <div style={{ flex:1, padding:"10px 8px" }}>
+          {nav.map(item=>(
+            <div key={item.id} onClick={()=>{setAdminPage(item.id);setShowForm(false);}} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 12px", borderRadius:10, marginBottom:3, cursor:"pointer", background:adminPage===item.id?`${t.A}1e`:"none", color:adminPage===item.id?t.A:t.text2, fontWeight:adminPage===item.id?700:400, fontSize:13, transition:"all .15s" }}>
+              <div className="fr" style={{ gap:9 }}><IC n={item.n} s={16} c={adminPage===item.id?t.A:t.text2}/>{item.lbl}</div>
+              {item.badge&&<span style={{ background:t.A, color:"#fff", borderRadius:12, padding:"1px 7px", fontSize:10, fontWeight:800 }}>{item.badge}</span>}
+            </div>
+          ))}
+        </div>
+        <div style={{ padding:"10px 8px", borderTop:`1px solid ${t.border}` }}>
+          <div onClick={()=>setDark(d=>!d)} style={{ display:"flex", alignItems:"center", gap:9, padding:"9px 12px", borderRadius:10, cursor:"pointer", fontSize:13, color:t.text2, marginBottom:4 }}>
+            <IC n={dark?"sun":"moon"} s={15} c={t.text2}/> {dark?"Light Mode":"Dark Mode"}
+          </div>
+          <div onClick={()=>setAdmin(null)} style={{ display:"flex", alignItems:"center", gap:9, padding:"9px 12px", borderRadius:10, cursor:"pointer", fontSize:13, color:t.err, background:`${t.err}0e` }}>
+            <IC n="logout" s={15} c={t.err}/> Exit Admin
+          </div>
+        </div>
+      </aside>
+
+      {/* Main content */}
+      <div style={{ flex:1, marginLeft:238, padding:"24px 26px" }}>
+
+        {/* ── DASHBOARD ── */}
+        {adminPage==="dashboard" && (
+          <div className="afu">
+            <h2 className="pf" style={{ fontSize:23, fontWeight:800, marginBottom:4 }}>Dashboard</h2>
+            <p style={{ fontSize:13, color:t.text2, marginBottom:20 }}>Welcome back, {admin.name}!</p>
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(195px,1fr))", gap:14, marginBottom:22 }}>
+              {[
+                {lbl:"Total Revenue",  val:fmt(revenue),    n:"dollar", c:t.A,    note:"+12.4%"},
+                {lbl:"Total Orders",   val:orders.length,   n:"pkg",    c:t.info, note:"+8.1%"},
+                {lbl:"Products",       val:products.length, n:"trend",  c:t.ok,   note:"Active"},
+                {lbl:"Pending Orders", val:pending,         n:"truck",  c:t.warn, note:pending>0?"Action needed":"All clear"},
+              ].map(s=>(
+                <div key={s.lbl} className="card lift" style={{ padding:20 }}>
+                  <div className="fbw" style={{ marginBottom:12 }}>
+                    <div style={{ width:40, height:40, borderRadius:11, background:`${s.c}1e`, display:"flex", alignItems:"center", justifyContent:"center" }}><IC n={s.n} s={19} c={s.c}/></div>
+                    <span style={{ fontSize:11, fontWeight:700, color:s.c, background:`${s.c}18`, borderRadius:20, padding:"2px 9px" }}>{s.note}</span>
+                  </div>
+                  <div style={{ fontSize:11, color:t.text2, fontWeight:600, textTransform:"uppercase", letterSpacing:.8, marginBottom:4 }}>{s.lbl}</div>
+                  <div style={{ fontSize:24, fontWeight:900, color:s.c }}>{s.val}</div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 300px", gap:18, marginBottom:20 }}>
+              <div className="card" style={{ padding:22 }}>
+                <div className="fbw" style={{ marginBottom:16 }}>
+                  <div style={{ fontWeight:800, fontSize:15 }}>Monthly Revenue 2025</div>
+                  <div style={{ fontSize:12, color:t.ok, fontWeight:600 }}>↑ 34% vs last year</div>
+                </div>
+                <div style={{ display:"flex", alignItems:"flex-end", gap:5, height:150, paddingBottom:7, borderBottom:`1px solid ${t.border}` }}>
+                  {MONTHLY.map((m,i)=>(
+                    <div key={m.m} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", gap:4 }} title={`${m.m}: ${fmt(m.v)}`}>
+                      <div style={{ width:"100%", background:i===11?t.A:i>=9?t.A2:`${t.A}44`, borderRadius:"3px 3px 0 0", height:`${Math.round((m.v/maxSale)*135)}px`, transition:"height .4s", minHeight:4 }}/>
+                      <div style={{ fontSize:8, color:t.text2, fontWeight:600 }}>{m.m}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="fr" style={{ gap:18, marginTop:11, fontSize:12 }}>
+                  <span style={{color:t.text2}}>Peak: <strong style={{color:t.text}}>{fmt(210000)}</strong> Dec</span>
+                  <span style={{color:t.text2}}>Total: <strong style={{color:t.A}}>{fmt(MONTHLY.reduce((s,m)=>s+m.v,0))}</strong></span>
+                </div>
+              </div>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:14 }}>Top Products</div>
+                {[...products].sort((a,b)=>(b.rCount||0)-(a.rCount||0)).slice(0,5).map((p,i)=>(
+                  <div key={p.id} className="fr" style={{ gap:9, marginBottom:10 }}>
+                    <div style={{ width:20, height:20, borderRadius:"50%", background:i<3?t.A:t.bg3, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, fontWeight:800, color:i<3?"#fff":t.text2, flexShrink:0 }}>{i+1}</div>
+                    <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{ width:32, height:32, objectFit:"cover", borderRadius:6, flexShrink:0 }}/>
+                    <div style={{ flex:1, minWidth:0 }}>
+                      <div style={{ fontSize:12, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{p.name}</div>
+                      <div style={{ fontSize:11, color:t.text2 }}>{p.rCount||0} reviews</div>
+                    </div>
+                    <div style={{ fontSize:12, fontWeight:800, color:t.A, flexShrink:0 }}>{fmt(p.price)}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Recent orders table */}
+            <div className="card" style={{ overflow:"hidden" }}>
+              <div className="fbw" style={{ padding:"15px 20px", borderBottom:`1px solid ${t.border}` }}>
+                <span style={{ fontWeight:800, fontSize:15 }}>Recent Orders</span>
+                <button className="btn bgh bsm" onClick={()=>setAdminPage("orders")}>View All</button>
+              </div>
+              <div style={{ overflowX:"auto" }}>
+                <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                  <thead><tr style={{background:t.bg3}}>
+                    {["Order","Date","Total","Payment","Status","Update"].map(h=><th key={h} style={{padding:"9px 15px",textAlign:"left",fontSize:11,fontWeight:700,color:t.text2,textTransform:"uppercase"}}>{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {[...orders].reverse().slice(0,6).map(o=>{
+                      const SC={Pending:"#F59E0B",Shipped:"#3B82F6",Delivered:"#10B981",Cancelled:"#EF4444"};
+                      return <tr key={o.id} style={{borderBottom:`1px solid ${t.border}`}}>
+                        <td style={{padding:"11px 15px",fontWeight:800,fontSize:13}}>{o.id}</td>
+                        <td style={{padding:"11px 15px",fontSize:12,color:t.text2}}>{o.date}</td>
+                        <td style={{padding:"11px 15px",fontWeight:800,color:t.A}}>{fmt(o.total)}</td>
+                        <td style={{padding:"11px 15px",fontSize:13}}>{o.payment}</td>
+                        <td style={{padding:"11px 15px"}}><span style={{background:`${SC[o.status]}18`,color:SC[o.status],borderRadius:20,padding:"3px 10px",fontSize:11,fontWeight:700}}>● {o.status}</span></td>
+                        <td style={{padding:"11px 15px"}}>
+                          <select value={o.status} onChange={e=>setOrders(p=>p.map(x=>x.id===o.id?{...x,status:e.target.value}:x))} className="inp" style={{padding:"5px 9px",fontSize:12,borderRadius:8,width:"auto"}}>
+                            {["Pending","Shipped","Delivered","Cancelled"].map(s=><option key={s}>{s}</option>)}
+                          </select>
+                        </td>
+                      </tr>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── PRODUCTS ── */}
+        {adminPage==="products" && (
+          <div className="afu">
+            <div className="fbw" style={{ marginBottom:18 }}>
+              <div>
+                <h2 className="pf" style={{ fontSize:23, fontWeight:800 }}>Products</h2>
+                <p style={{ fontSize:13, color:t.text2, marginTop:2 }}>{products.length} in catalog</p>
+              </div>
+              <button className="btn bp" onClick={openAdd}><IC n="plus" s={15} c="#fff"/> Add Product</button>
+            </div>
+
+            {/* Product Form */}
+            {showForm && (
+              <div className="card afi" style={{ padding:26, marginBottom:22 }}>
+                <div className="fbw" style={{ marginBottom:18 }}>
+                  <div style={{ fontWeight:800, fontSize:16 }}>{editId?"Edit Product":"Add New Product"}</div>
+                  <button onClick={()=>{setShowForm(false);setEditId(null);setForm(emptyProd);}} style={{ background:"none", border:"none", cursor:"pointer" }}><IC n="x" s={20} c={t.text2}/></button>
+                </div>
+
+                <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))", gap:14, marginBottom:18 }}>
+                  <div style={{gridColumn:"span 2"}}>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Product Name *</label>
+                    <input placeholder="e.g. Premium Cotton Shirt" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className="inp"/>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Sale Price (रू) *</label>
+                    <input type="number" placeholder="1999" value={form.price} onChange={e=>setForm({...form,price:e.target.value})} className="inp"/>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>MRP / Original Price (रू)</label>
+                    <input type="number" placeholder="2999" value={form.mrp} onChange={e=>setForm({...form,mrp:e.target.value})} className="inp"/>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Category</label>
+                    <select value={form.cat} onChange={e=>setForm({...form,cat:e.target.value})} className="inp">
+                      <option value="men">Men</option>
+                      <option value="women">Women</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Sub-Category</label>
+                    <select value={form.sub} onChange={e=>{setForm({...form,sub:e.target.value,sizes:[]});}} className="inp">
+                      {["Shirts","Pants","Jackets","Shoes","Dresses","Tops","Sarees","Bags"].map(s=><option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Stock Quantity</label>
+                    <input type="number" placeholder="10" value={form.stock} onChange={e=>setForm({...form,stock:e.target.value})} className="inp"/>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Discount %</label>
+                    <input type="number" placeholder="0" min="0" max="99" value={form.disc} onChange={e=>setForm({...form,disc:e.target.value})} className="inp"/>
+                  </div>
+                  <div style={{gridColumn:"span 2"}}>
+                    <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:5}}>Description</label>
+                    <textarea placeholder="Brief product description..." value={form.desc} onChange={e=>setForm({...form,desc:e.target.value})} className="inp" style={{minHeight:70,resize:"vertical"}}/>
+                  </div>
+                </div>
+
+                {/* Image Upload */}
+                <div style={{ marginBottom:18 }}>
+                  <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:8}}>Product Image * <span style={{color:t.text2,fontWeight:400}}>(Upload from device or paste URL)</span></label>
+                  <ImageUpload value={form.img} onChange={img=>setForm({...form,img})} t={t}/>
+                </div>
+
+                {/* Sizes */}
+                <div style={{ marginBottom:18 }}>
+                  <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:8}}>Sizes *</label>
+                  {/* Preset buttons */}
+                  {PRESET_SIZES[form.sub] && (
+                    <div className="fr" style={{ gap:7, flexWrap:"wrap", marginBottom:10 }}>
+                      <span style={{ fontSize:11.5, color:t.text2 }}>Quick add:</span>
+                      {PRESET_SIZES[form.sub].map(s=>(
+                        <button key={s} onClick={()=>!form.sizes.includes(s)&&setForm(f=>({...f,sizes:[...f.sizes,s]}))} style={{ background:form.sizes.includes(s)?t.A:t.bg3, color:form.sizes.includes(s)?"#fff":t.text, border:`1.5px solid ${form.sizes.includes(s)?t.A:t.border}`, borderRadius:7, padding:"4px 11px", fontSize:12, fontWeight:600, cursor:"pointer" }}>
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="fr" style={{ gap:8, marginBottom:8 }}>
+                    <input placeholder="Type custom size (e.g. 2XL)" value={sizeInput} onChange={e=>setSizeInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addSize()} className="inp" style={{flex:1}}/>
+                    <button className="btn bgh bsm" onClick={addSize}>+ Add</button>
+                  </div>
+                  <div className="fr" style={{ gap:7, flexWrap:"wrap" }}>
+                    {form.sizes.map(s=>(
+                      <span key={s} style={{ background:`${t.A}18`, color:t.A, borderRadius:7, padding:"4px 11px", fontSize:12, fontWeight:600, display:"flex", alignItems:"center", gap:5 }}>
+                        {s}
+                        <span onClick={()=>removeSize(s)} style={{ cursor:"pointer", fontWeight:800, fontSize:14 }}>×</span>
+                      </span>
+                    ))}
+                    {form.sizes.length===0 && <span style={{ fontSize:12, color:t.text2 }}>No sizes added yet</span>}
+                  </div>
+                </div>
+
+                {/* Colors */}
+                <div style={{ marginBottom:22 }}>
+                  <label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:8}}>Colors</label>
+                  <div className="fr" style={{ gap:8, marginBottom:10, flexWrap:"wrap" }}>
+                    {["#FFFFFF","#000000","#FF0000","#0000FF","#008000","#FFD700","#FF69B4","#8B4513","#808080","#800080"].map(c=>(
+                      <div key={c} onClick={()=>{setColorInput(c);if(!form.colors.includes(c))setForm(f=>({...f,colors:[...f.colors,c]}));}} style={{ width:26, height:26, borderRadius:"50%", background:c, border:`2px solid ${form.colors.includes(c)?t.A:t.border}`, cursor:"pointer", outline:form.colors.includes(c)?`2px solid ${t.A}`:"none", outlineOffset:2 }}/>
+                    ))}
+                  </div>
+                  <div className="fr" style={{ gap:8, marginBottom:8 }}>
+                    <input type="color" value={colorInput} onChange={e=>setColorInput(e.target.value)} style={{ width:42, height:38, borderRadius:8, border:`1.5px solid ${t.border}`, cursor:"pointer", background:t.bg3, padding:2 }}/>
+                    <input value={colorInput} onChange={e=>setColorInput(e.target.value)} placeholder="#000000" className="inp" style={{flex:1}}/>
+                    <button className="btn bgh bsm" onClick={addColor}>+ Add</button>
+                  </div>
+                  <div className="fr" style={{ gap:8, flexWrap:"wrap" }}>
+                    {form.colors.map(c=>(
+                      <div key={c} className="fr" style={{ gap:5, background:t.bg3, border:`1px solid ${t.border}`, borderRadius:8, padding:"4px 9px" }}>
+                        <div style={{ width:14, height:14, borderRadius:"50%", background:c, border:`1px solid ${t.border}` }}/>
+                        <span style={{ fontSize:11.5 }}>{c}</span>
+                        <span onClick={()=>removeColor(c)} style={{ cursor:"pointer", fontSize:14, fontWeight:800, color:t.text2 }}>×</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Flags */}
+                <div className="fr" style={{ gap:18, marginBottom:20 }}>
+                  <label className="fr" style={{ gap:8, cursor:"pointer", fontSize:13 }}>
+                    <input type="checkbox" checked={form.featured} onChange={e=>setForm({...form,featured:e.target.checked})} style={{accentColor:t.A, width:15, height:15}}/>
+                    ⭐ Featured Product
+                  </label>
+                  <label className="fr" style={{ gap:8, cursor:"pointer", fontSize:13 }}>
+                    <input type="checkbox" checked={form.trending} onChange={e=>setForm({...form,trending:e.target.checked})} style={{accentColor:t.A, width:15, height:15}}/>
+                    🔥 Trending Product
+                  </label>
+                </div>
+
+                <div className="fr" style={{ gap:10 }}>
+                  <button className="btn bp" style={{ padding:"12px 28px" }} onClick={saveProduct}>
+                    <IC n="check" s={15} c="#fff"/> {editId?"Update Product":"Save Product"}
+                  </button>
+                  <button className="btn bgh" onClick={()=>{setShowForm(false);setEditId(null);setForm(emptyProd);}}>Cancel</button>
+                </div>
+              </div>
+            )}
+
+            {/* Products table */}
+            <div className="card" style={{ overflow:"hidden" }}>
+              <div style={{ overflowX:"auto" }}>
+                <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                  <thead><tr style={{background:t.bg3}}>
+                    {["#","Image","Product","Cat","Price","Stock","Disc","Rating","Actions"].map(h=><th key={h} style={{padding:"9px 12px",textAlign:"left",fontSize:11,fontWeight:700,color:t.text2,textTransform:"uppercase",whiteSpace:"nowrap"}}>{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {products.map((p,i)=>(
+                      <tr key={p.id} style={{ borderBottom:`1px solid ${t.border}` }}>
+                        <td style={{padding:"10px 12px",fontSize:12,color:t.text2,fontWeight:600}}>{i+1}</td>
+                        <td style={{padding:"10px 12px"}}>
+                          <img src={p.img||"https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} alt="" onError={e=>e.target.src="https://images.unsplash.com/photo-1441984904996-e0b6ba687e04?w=400&q=60"} style={{width:44,height:44,objectFit:"cover",borderRadius:8}}/>
+                        </td>
+                        <td style={{padding:"10px 12px"}}>
+                          <div style={{fontWeight:700,fontSize:13,maxWidth:155,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}</div>
+                          <div style={{fontSize:11,color:t.text2}}>{p.sub} {p.featured&&"⭐"}{p.trending&&"🔥"}</div>
+                        </td>
+                        <td style={{padding:"10px 12px"}}><span className="tag" style={{textTransform:"capitalize",fontSize:11}}>{p.cat}</span></td>
+                        <td style={{padding:"10px 12px",fontWeight:800,color:t.A,fontSize:13,whiteSpace:"nowrap"}}>{fmt(p.price)}</td>
+                        <td style={{padding:"10px 12px",fontSize:13,color:p.stock<=5?t.err:p.stock<=10?t.warn:t.text,fontWeight:p.stock<=5?700:400}}>{p.stock}{p.stock===0&&" ✗"}{p.stock>0&&p.stock<=5&&" ⚠"}</td>
+                        <td style={{padding:"10px 12px"}}>{p.disc>0&&<span style={{background:`${t.A}18`,color:t.A,borderRadius:7,padding:"2px 7px",fontSize:11,fontWeight:700}}>{p.disc}%</span>}</td>
+                        <td style={{padding:"10px 12px",fontSize:12}}>⭐{p.rating||0}</td>
+                        <td style={{padding:"10px 12px"}}>
+                          <div className="fr" style={{ gap:7 }}>
+                            <button onClick={()=>openEdit(p)} style={{ background:`${t.info}18`, border:"none", borderRadius:7, padding:"6px 9px", cursor:"pointer", display:"flex", alignItems:"center", gap:4, fontSize:12, fontWeight:600, color:t.info }}>
+                              <IC n="edit" s={13} c={t.info}/> Edit
+                            </button>
+                            <button onClick={()=>setConfirmDel(p.id)} style={{ background:`${t.err}18`, border:"none", borderRadius:7, padding:"6px 9px", cursor:"pointer" }}>
+                              <IC n="trash" s={13} c={t.err}/>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {products.length===0 && (
+                  <div style={{ textAlign:"center", padding:"50px 0", color:t.text2 }}>
+                    <div style={{fontSize:38,marginBottom:10}}>📦</div>
+                    <div style={{fontWeight:600,fontSize:15}}>No products yet. Add your first!</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── ORDERS ── */}
+        {adminPage==="orders" && (
+          <div className="afu">
+            <div className="fbw" style={{ marginBottom:18 }}>
+              <div>
+                <h2 className="pf" style={{ fontSize:23, fontWeight:800 }}>All Orders</h2>
+                <p style={{ fontSize:13, color:t.text2, marginTop:2 }}>{orders.length} total · {pending} pending</p>
+              </div>
+            </div>
+            <div className="card" style={{ overflow:"hidden" }}>
+              <div style={{ overflowX:"auto" }}>
+                <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                  <thead><tr style={{background:t.bg3}}>
+                    {["Order ID","Date","Address","Items","Total","Payment","Status","Update"].map(h=><th key={h} style={{padding:"9px 15px",textAlign:"left",fontSize:11,fontWeight:700,color:t.text2,textTransform:"uppercase"}}>{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {[...orders].reverse().map(o=>{
+                      const SC={Pending:"#F59E0B",Shipped:"#3B82F6",Delivered:"#10B981",Cancelled:"#EF4444"};
+                      return <tr key={o.id} style={{borderBottom:`1px solid ${t.border}`}}>
+                        <td style={{padding:"11px 15px",fontWeight:800,fontSize:13}}>{o.id}</td>
+                        <td style={{padding:"11px 15px",fontSize:12,color:t.text2,whiteSpace:"nowrap"}}>{o.date}</td>
+                        <td style={{padding:"11px 15px",fontSize:12,color:t.text2,maxWidth:130}}>{o.addr||"—"}</td>
+                        <td style={{padding:"11px 15px",fontSize:12,maxWidth:160}}>{o.items.map(i=>`${i.name.split(" ").slice(0,2).join(" ")}(×${i.qty})`).join(", ").substring(0,50)}</td>
+                        <td style={{padding:"11px 15px",fontWeight:800,color:t.A,whiteSpace:"nowrap"}}>{fmt(o.total)}</td>
+                        <td style={{padding:"11px 15px",fontSize:13}}>{o.payment}</td>
+                        <td style={{padding:"11px 15px"}}>
+                          <span style={{background:`${SC[o.status]}18`,color:SC[o.status],borderRadius:20,padding:"3px 10px",fontSize:11,fontWeight:700,whiteSpace:"nowrap"}}>● {o.status}</span>
+                        </td>
+                        <td style={{padding:"11px 15px"}}>
+                          <select value={o.status} onChange={e=>setOrders(p=>p.map(x=>x.id===o.id?{...x,status:e.target.value}:x))} className="inp" style={{padding:"5px 9px",fontSize:12,borderRadius:8,width:"auto"}}>
+                            {["Pending","Shipped","Delivered","Cancelled"].map(s=><option key={s}>{s}</option>)}
+                          </select>
+                        </td>
+                      </tr>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── USERS ── */}
+        {adminPage==="users" && (
+          <div className="afu">
+            <div className="fbw" style={{ marginBottom:18 }}>
+              <div>
+                <h2 className="pf" style={{ fontSize:23, fontWeight:800 }}>Manage Users</h2>
+                <p style={{ fontSize:13, color:t.text2, marginTop:2 }}>128 registered customers</p>
+              </div>
+            </div>
+            <div className="card" style={{ overflow:"hidden" }}>
+              <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                <thead><tr style={{background:t.bg3}}>
+                  {["User","Email","City","Orders","Total Spent","Joined","Status"].map(h=><th key={h} style={{padding:"9px 17px",textAlign:"left",fontSize:11,fontWeight:700,color:t.text2,textTransform:"uppercase"}}>{h}</th>)}
+                </tr></thead>
+                <tbody>
+                  {[
+                    {name:"Aarav Sharma",  email:"aarav@gmail.com",  city:"Kathmandu",orders:8,  spent:24500,joined:"2024-11-01",active:true},
+                    {name:"Priya Thapa",   email:"priya@gmail.com",  city:"Pokhara",  orders:5,  spent:18200,joined:"2025-01-12",active:true},
+                    {name:"Rohan KC",      email:"rohan@gmail.com",  city:"Lalitpur", orders:12, spent:38700,joined:"2024-09-20",active:true},
+                    {name:"Sunita Rai",    email:"sunita@gmail.com", city:"Bhaktapur",orders:3,  spent:8900, joined:"2025-02-08",active:false},
+                    {name:"Bikash Tamang", email:"bikash@gmail.com", city:"Birgunj",  orders:6,  spent:15400,joined:"2024-12-15",active:true},
+                    {name:"Anita Gurung",  email:"anita@gmail.com",  city:"Dharan",   orders:2,  spent:5800, joined:"2025-03-01",active:true},
+                  ].map(u=>(
+                    <tr key={u.email} style={{borderBottom:`1px solid ${t.border}`}}>
+                      <td style={{padding:"11px 17px"}}><div className="fr" style={{gap:9}}><div style={{width:33,height:33,borderRadius:"50%",background:t.AG,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:13,fontWeight:800,flexShrink:0}}>{u.name[0]}</div><span style={{fontWeight:700,fontSize:13}}>{u.name}</span></div></td>
+                      <td style={{padding:"11px 17px",fontSize:12,color:t.text2}}>{u.email}</td>
+                      <td style={{padding:"11px 17px",fontSize:13}}>{u.city}</td>
+                      <td style={{padding:"11px 17px",fontWeight:700,fontSize:13}}>{u.orders}</td>
+                      <td style={{padding:"11px 17px",fontWeight:700,fontSize:13,color:t.A}}>{fmt(u.spent)}</td>
+                      <td style={{padding:"11px 17px",fontSize:12,color:t.text2}}>{u.joined}</td>
+                      <td style={{padding:"11px 17px"}}><span style={{background:u.active?`${t.ok}1e`:`${t.err}1e`,color:u.active?t.ok:t.err,borderRadius:20,padding:"3px 10px",fontSize:11,fontWeight:700}}>● {u.active?"Active":"Inactive"}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ── ANALYTICS ── */}
+        {adminPage==="analytics" && (
+          <div className="afu">
+            <h2 className="pf" style={{ fontSize:23, fontWeight:800, marginBottom:18 }}>Analytics & Reports</h2>
+            <div className="g2">
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:15 }}>Sales by Category</div>
+                {[{lbl:"Women's Dresses",pct:28,c:t.A},{lbl:"Men's Shirts",pct:22,c:t.A2},{lbl:"Sarees",pct:18,c:t.ok},{lbl:"Shoes",pct:15,c:t.warn},{lbl:"Jackets",pct:10,c:t.info},{lbl:"Bags",pct:7,c:"#EC4899"}].map(item=>(
+                  <div key={item.lbl} style={{marginBottom:12}}>
+                    <div className="fbw" style={{marginBottom:4,fontSize:13}}><span>{item.lbl}</span><span style={{fontWeight:700,color:item.c}}>{item.pct}%</span></div>
+                    <div style={{height:7,background:t.bg3,borderRadius:4,overflow:"hidden"}}><div style={{height:"100%",width:`${item.pct}%`,background:item.c,borderRadius:4,transition:"width .5s"}}/></div>
+                  </div>
+                ))}
+              </div>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:15 }}>Payment Methods</div>
+                {[{lbl:"eSewa",pct:38,c:"#60C756",ic:"🟢"},{lbl:"Cash on Delivery",pct:30,c:t.warn,ic:"💵"},{lbl:"Khalti",pct:18,c:"#5C2D91",ic:"🟣"},{lbl:"FonePay",pct:9,c:"#F26522",ic:"📱"},{lbl:"Connect IPS",pct:5,c:"#003087",ic:"🏦"}].map(item=>(
+                  <div key={item.lbl} style={{marginBottom:12}}>
+                    <div className="fbw" style={{marginBottom:4,fontSize:13}}><span>{item.ic} {item.lbl}</span><span style={{fontWeight:700,color:item.c}}>{item.pct}%</span></div>
+                    <div style={{height:7,background:t.bg3,borderRadius:4,overflow:"hidden"}}><div style={{height:"100%",width:`${item.pct}%`,background:item.c,borderRadius:4}}/></div>
+                  </div>
+                ))}
+              </div>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:15 }}>Key Metrics</div>
+                {[
+                  ["Avg Order Value",fmt(Math.round(revenue/(orders.length||1))),t.A],
+                  ["Conversion Rate","3.8%",t.ok],
+                  ["Cart Abandonment","62%",t.err],
+                  ["Return Rate","4.2%",t.warn],
+                  ["Repeat Customers","41%",t.A2],
+                  ["Avg Product Rating",`${(products.reduce((s,p)=>s+(p.rating||0),0)/products.length||0).toFixed(1)} ⭐`,t.warn],
+                ].map(([k,v,c])=>(
+                  <div key={k} className="fbw" style={{padding:"7px 0",borderBottom:`1px solid ${t.border}`,fontSize:13}}>
+                    <span style={{color:t.text2}}>{k}</span>
+                    <span style={{fontWeight:800,color:c}}>{v}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:15 }}>Top Delivery Cities</div>
+                {[{city:"Kathmandu",pct:45},{city:"Pokhara",pct:17},{city:"Lalitpur",pct:13},{city:"Bhaktapur",pct:9},{city:"Birgunj",pct:7},{city:"Others",pct:9}].map(item=>(
+                  <div key={item.city} style={{marginBottom:11}}>
+                    <div className="fbw" style={{marginBottom:4,fontSize:13}}><span>{item.city}</span><span style={{fontSize:12,color:t.text2}}>{item.pct}%</span></div>
+                    <div style={{height:6,background:t.bg3,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${item.pct}%`,background:t.AG,borderRadius:3}}/></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── SETTINGS ── */}
+        {adminPage==="settings" && (
+          <div className="afu" style={{ maxWidth:620 }}>
+            <h2 className="pf" style={{ fontSize:23, fontWeight:800, marginBottom:18 }}>Store Settings</h2>
+            <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:14 }}>Store Information</div>
+                <div className="g2" style={{ marginBottom:12 }}>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Store Name</label><input defaultValue="StyleHub Nepal" className="inp"/></div>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Contact Email</label><input defaultValue="hello@stylehubnepal.com" className="inp"/></div>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Phone</label><input defaultValue="+977-9841-STYLEHUB" className="inp"/></div>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>City</label><input defaultValue="Kathmandu, Nepal" className="inp"/></div>
+                </div>
+                <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Address</label><input defaultValue="Thamel, Kathmandu-29, Nepal" className="inp"/></div>
+              </div>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:14 }}>Coupon Codes</div>
+                <div style={{ display:"flex", flexDirection:"column", gap:9 }}>
+                  {Object.entries(COUPONS).map(([code,pct])=>(
+                    <div key={code} className="fbw" style={{ background:t.bg3, borderRadius:10, padding:"10px 14px" }}>
+                      <div className="fr" style={{ gap:9 }}>
+                        <IC n="tag" s={14} c={t.A}/>
+                        <span style={{ fontWeight:700, fontSize:14, letterSpacing:1 }}>{code}</span>
+                      </div>
+                      <span style={{ background:`${t.A}18`, color:t.A, borderRadius:8, padding:"3px 11px", fontSize:12, fontWeight:700 }}>{pct}% OFF</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="card" style={{ padding:22 }}>
+                <div style={{ fontWeight:800, fontSize:15, marginBottom:14 }}>Shipping Settings</div>
+                <div className="g2">
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Free Shipping Above (रू)</label><input defaultValue="2000" type="number" className="inp"/></div>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Standard Rate (रू)</label><input defaultValue="150" type="number" className="inp"/></div>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Return Window (Days)</label><input defaultValue="7" type="number" className="inp"/></div>
+                  <div><label style={{fontSize:12,fontWeight:600,color:t.text2,display:"block",marginBottom:4}}>Dispatch Time</label><input defaultValue="Same day (before 2 PM)" className="inp"/></div>
+                </div>
+              </div>
+              <button className="btn bp blg" style={{ alignSelf:"flex-start" }} onClick={()=>showToast("✓ Settings saved!")}>
+                <IC n="check" s={15} c="#fff"/> Save All Settings
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Missing icons referenced in code ─────────────────────────────────────────
+// zap, award are defined in the IC icon map above
+// All icons verified: zap ✓, award ✓, bar ✓, map ✓, phone ✓, mail ✓, pct ✓, tag ✓
